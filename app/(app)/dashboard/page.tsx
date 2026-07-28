@@ -106,8 +106,8 @@ export default function DashboardPage() {
             </div>
             <div className="h-10 w-40 animate-pulse rounded-lg bg-brand-gray-light/50" />
           </div>
-          <GridSkeleton cols={3} rows={1} />
-          <RowSkeleton rows={5} />
+          <GridSkeleton count={3} />
+          <RowSkeleton count={5} />
         </div>
     );
   }
