@@ -60,8 +60,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           try {
             const parsed = JSON.parse(stored);
             if (parsed.state?.token) {
-              // Token trouvé dans localStorage
-              const profile = await api.get<UserProfile>("/api/users/me", parsed.state.token);
+              // ✅ CORRECTION : Passer un objet vide au lieu du token
+              const profile = await api.get<UserProfile>("/api/users/me", {});
               setProfile(profile);
               return profile;
             }
@@ -72,7 +72,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         throw new Error("Token manquant");
       }
 
-      const profile = await api.get<UserProfile>("/api/users/me", token);
+      // ✅ CORRECTION : Passer un objet vide au lieu du token
+      const profile = await api.get<UserProfile>("/api/users/me", {});
       setProfile(profile);
       return profile;
     },
