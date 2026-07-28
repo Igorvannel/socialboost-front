@@ -65,7 +65,13 @@ export interface OrderHistoryItem {
   createdAt: string;
 }
 
-export type TransactionType = "deposit" | "order_payment" | "admin_adjustment";
+export type TransactionType =
+    | "deposit"
+    | "order_payment"
+    | "admin_adjustment"
+    | "withdrawal"
+    | "refund"
+    | "fee";
 
 export interface Transaction {
   id: number;
