@@ -51,6 +51,7 @@ export interface SmmService {
   unit: string;
   guarantee?: string;
   active?: boolean;
+  speed?: string;
 }
 
 export interface OrderHistoryItem {

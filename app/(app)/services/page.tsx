@@ -605,7 +605,9 @@ function OrderForm({
                 <div className="border-t border-gray-200 pt-4">
                     <div className="flex justify-between text-sm">
                         <span className="text-brand-gray">Délai de livraison</span>
-                        <span className="font-medium text-brand-navy">{service.speed || "18 Heures"}</span>
+                        <span className="font-medium text-brand-navy">
+                         {(service as any).speed || (service as any).deliveryTime || "18 Heures"}
+                        </span>
                     </div>
                     <div className="flex justify-between text-sm mt-1">
                         <span className="text-brand-gray">Garantie</span>
