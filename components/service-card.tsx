@@ -40,10 +40,10 @@ export function ServiceCard({
               selected && "ring-2 ring-brand-blue bg-brand-blue/5"
           )}
       >
-        {/* Badge populaire */}
+        {/* Badge populaire - CORRIGÉ */}
         {isPopular && (
             <div className="absolute -top-1 -right-1 z-10">
-              <Badge variant="warning" className="flex items-center gap-1 text-[10px] px-1.5 py-0.5">
+              <Badge className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 bg-amber-500 text-white border-amber-500 hover:bg-amber-600">
                 <Sparkles className="h-3 w-3" />
                 Populaire
               </Badge>
@@ -63,12 +63,12 @@ export function ServiceCard({
             </div>
             <div className="flex items-center gap-2">
               {service.quality === "high" && (
-                  <Badge variant="gold" className="text-[10px]">
+                  <Badge className="text-[10px] bg-amber-100 text-amber-800 border-amber-200">
                     Premium
                   </Badge>
               )}
               {service.guarantee && service.guarantee !== "no_refill" && (
-                  <Badge variant="green" className="flex items-center gap-1 text-[10px]">
+                  <Badge className="flex items-center gap-1 text-[10px] bg-green-100 text-green-800 border-green-200">
                     <ShieldCheck className="h-3 w-3" />
                     {service.guarantee.replace(/_/g, ' ')}
                   </Badge>
@@ -90,7 +90,7 @@ export function ServiceCard({
             <span className="w-px h-3 bg-brand-gray-light" />
             <span className="flex items-center gap-1">
             <Clock className="h-3 w-3" />
-              {service.speed || "Rapide"}
+              {(service as any).speed || "Rapide"}
           </span>
           </div>
 
