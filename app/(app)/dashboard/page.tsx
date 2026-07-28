@@ -10,7 +10,6 @@ import { PriceTag } from "@/components/price-tag";
 import { StatusBadge } from "@/components/status-badge";
 import { PlatformIcon } from "@/components/platform-icon";
 import { EmptyState } from "@/components/empty-state";
-import { GridSkeleton, RowSkeleton } from "@/components/loading-skeleton";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/lib/store";
 import { formatDate } from "@/lib/utils";
@@ -66,8 +65,8 @@ export default function DashboardPage() {
   } = useQuery({
     queryKey: ["orders", "recent"],
     queryFn: () => api.get<OrderHistoryItem[]>("/api/orders/history"),
-    enabled: !!profile, // Ne lance la requête que si l'utilisateur est connecté
-    staleTime: 5 * 60 * 1000, // 5 minutes
+    enabled: !!profile,
+    staleTime: 5 * 60 * 1000,
     retry: 2,
   });
 
@@ -101,13 +100,29 @@ export default function DashboardPage() {
         <div className="space-y-8">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div>
-              <div className="h-8 w-48 animate-pulse rounded-lg bg-brand-gray-light/50" />
-              <div className="mt-1 h-4 w-64 animate-pulse rounded-lg bg-brand-gray-light/30" />
+              <div className="h-8 w-48 animate-pulse rounded-lg bg-gray-200" />
+              <div className="mt-1 h-4 w-64 animate-pulse rounded-lg bg-gray-200" />
             </div>
-            <div className="h-10 w-40 animate-pulse rounded-lg bg-brand-gray-light/50" />
+            <div className="h-10 w-40 animate-pulse rounded-lg bg-gray-200" />
           </div>
-          <GridSkeleton count={3} />
-          <RowSkeleton count={5} />
+
+          {/* Cartes skeleton */}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+            <div className="h-40 animate-pulse rounded-xl bg-gray-200" />
+            <div className="h-40 animate-pulse rounded-xl bg-gray-200 lg:col-span-2" />
+          </div>
+
+          {/* Tableau skeleton */}
+          <div className="rounded-xl border border-gray-200 bg-white p-6">
+            <div className="h-6 w-40 animate-pulse rounded-lg bg-gray-200" />
+            <div className="mt-6 space-y-4">
+              <div className="h-16 animate-pulse rounded-lg bg-gray-200" />
+              <div className="h-16 animate-pulse rounded-lg bg-gray-200" />
+              <div className="h-16 animate-pulse rounded-lg bg-gray-200" />
+              <div className="h-16 animate-pulse rounded-lg bg-gray-200" />
+              <div className="h-16 animate-pulse rounded-lg bg-gray-200" />
+            </div>
+          </div>
         </div>
     );
   }
@@ -145,8 +160,8 @@ export default function DashboardPage() {
   return (
       <div className="space-y-8">
         {/* ==========================================
-          HEADER
-          ========================================== */}
+        HEADER
+        ========================================== */}
         <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <h1 className="text-2xl font-semibold text-brand-navy">
@@ -165,8 +180,8 @@ export default function DashboardPage() {
         </header>
 
         {/* ==========================================
-          CARTES RÉSUMÉES
-          ========================================== */}
+        CARTES RÉSUMÉES
+        ========================================== */}
         <section
             className="grid grid-cols-1 gap-5 lg:grid-cols-3"
             aria-label="Résumé du compte"
@@ -257,8 +272,8 @@ export default function DashboardPage() {
         </section>
 
         {/* ==========================================
-          COMMANDES RÉCENTES
-          ========================================== */}
+        COMMANDES RÉCENTES
+        ========================================== */}
         <section aria-label="Commandes récentes">
           <Card className="overflow-hidden">
             <CardHeader className="flex-row items-center justify-between">
@@ -274,10 +289,12 @@ export default function DashboardPage() {
             </CardHeader>
             <CardContent className="p-0">
               {isOrdersLoading ? (
-                  <div className="p-4">
-                    <RowSkeleton />
-                    <RowSkeleton />
-                    <RowSkeleton />
+                  <div className="p-4 space-y-4">
+                    <div className="h-16 animate-pulse rounded-lg bg-gray-200" />
+                    <div className="h-16 animate-pulse rounded-lg bg-gray-200" />
+                    <div className="h-16 animate-pulse rounded-lg bg-gray-200" />
+                    <div className="h-16 animate-pulse rounded-lg bg-gray-200" />
+                    <div className="h-16 animate-pulse rounded-lg bg-gray-200" />
                   </div>
               ) : orders.length > 0 ? (
                   <div className="divide-y divide-brand-gray-light/60">
