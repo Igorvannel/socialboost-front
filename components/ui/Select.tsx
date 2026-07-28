@@ -1,154 +1,91 @@
-// components/CustomSelect.tsx
+// components/ui/select.tsx
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import * as React from "react";
+import {
+    Select as SelectPrimitive,
+    SelectContent as SelectContentPrimitive,
+    SelectItem as SelectItemPrimitive,
+    SelectTrigger as SelectTriggerPrimitive,
+    SelectValue as SelectValuePrimitive,
+} from "@radix-ui/react-select";
 import { ChevronDown, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-interface Option {
-    value: string;
-    label: string;
-    description?: string;
-    icon?: React.ReactNode;
-    price?: number;
-}
+// Root
+const Select = SelectPrimitive;
 
-interface CustomSelectProps {
-    value: string;
-    onValueChange: (value: string) => void;
-    options: Option[];
-    placeholder?: string;
-    disabled?: boolean;
-    className?: string;
-}
+// Value
+const SelectValue = SelectValuePrimitive;
 
-export function CustomSelect({
-                                 value,
-                                 onValueChange,
-                                 options,
-                                 placeholder = "Sélectionnez...",
-                                 disabled = false,
-                                 className,
-                             }: CustomSelectProps) {
-    const [isOpen, setIsOpen] = useState(false);
-    const [searchTerm, setSearchTerm] = useState("");
-    const containerRef = useRef<HTMLDivElement>(null);
+// Trigger
+const SelectTrigger = React.forwardRef<
+    React.ElementRef<typeof SelectTriggerPrimitive>,
+    React.ComponentPropsWithoutRef<typeof SelectTriggerPrimitive>
+>(({ className, children, ...props }, ref) => (
+    <SelectTriggerPrimitive
+        ref={ref}
+        className={cn(
+            "flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1",
+            className
+        )}
+        {...props}
+    >
+        {children}
+        <ChevronDown className="h-4 w-4 opacity-50" />
+    </SelectTriggerPrimitive>
+));
+SelectTrigger.displayName = SelectTriggerPrimitive.displayName;
 
-    const selectedOption = options.find((opt) => opt.value === value);
+// Content
+const SelectContent = React.forwardRef<
+    React.ElementRef<typeof SelectContentPrimitive>,
+    React.ComponentPropsWithoutRef<typeof SelectContentPrimitive>
+>(({ className, children, position = "popper", ...props }, ref) => (
+    <SelectContentPrimitive
+        ref={ref}
+        className={cn(
+            "relative z-50 max-h-96 min-w-[8rem] overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
+            position === "popper" &&
+            "data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1",
+            className
+        )}
+        position={position}
+        {...props}
+    >
+        {children}
+    </SelectContentPrimitive>
+));
+SelectContent.displayName = SelectContentPrimitive.displayName;
 
-    const filteredOptions = options.filter((opt) =>
-        opt.label.toLowerCase().includes(searchTerm.toLowerCase())
-    );
+// Item
+const SelectItem = React.forwardRef<
+    React.ElementRef<typeof SelectItemPrimitive>,
+    React.ComponentPropsWithoutRef<typeof SelectItemPrimitive>
+>(({ className, children, ...props }, ref) => (
+    <SelectItemPrimitive
+        ref={ref}
+        className={cn(
+            "relative flex w-full cursor-default select-none items-center rounded-sm py-1.5 pl-8 pr-2 text-sm outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+            className
+        )}
+        {...props}
+    >
+    <span className="absolute left-2 flex h-3.5 w-3.5 items-center justify-center">
+      <SelectItemPrimitive.ItemIndicator>
+        <Check className="h-4 w-4" />
+      </SelectItemPrimitive.ItemIndicator>
+    </span>
 
-    useEffect(() => {
-        const handleClickOutside = (event: MouseEvent) => {
-            if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-                setIsOpen(false);
-            }
-        };
-        document.addEventListener("mousedown", handleClickOutside);
-        return () => document.removeEventListener("mousedown", handleClickOutside);
-    }, []);
+        <SelectItemPrimitive.ItemText>{children}</SelectItemPrimitive.ItemText>
+    </SelectItemPrimitive>
+));
+SelectItem.displayName = SelectItemPrimitive.displayName;
 
-    return (
-        <div ref={containerRef} className={cn("relative", className)}>
-            {/* Trigger */}
-            <button
-                onClick={() => !disabled && setIsOpen(!isOpen)}
-                disabled={disabled}
-                className={`
-                    w-full rounded-lg border-2 px-4 py-2.5 text-sm font-medium transition-all
-                    bg-white text-brand-navy text-left
-                    ${value ? "border-brand-blue" : "border-gray-200"}
-                    hover:border-brand-blue
-                    focus:outline-none focus:ring-2 focus:ring-brand-blue/20
-                    disabled:opacity-50 disabled:cursor-not-allowed
-                    flex items-center justify-between
-                `}
-            >
-                <span className="truncate">
-                    {selectedOption ? (
-                        <span className="flex items-center gap-2">
-                            {selectedOption.icon}
-                            {selectedOption.label}
-                            {selectedOption.price && (
-                                <span className="text-xs text-brand-blue ml-2">
-                                    {selectedOption.price} FCFA
-                                </span>
-                            )}
-                        </span>
-                    ) : (
-                        <span className="text-brand-gray">{placeholder}</span>
-                    )}
-                </span>
-                <ChevronDown className={cn(
-                    "h-4 w-4 transition-transform",
-                    isOpen && "rotate-180"
-                )} />
-            </button>
-
-            {/* Dropdown */}
-            {isOpen && (
-                <div className="absolute z-50 w-full mt-2 rounded-lg border-2 border-gray-200 bg-white shadow-xl overflow-hidden">
-                    {/* Search */}
-                    <div className="p-2 border-b border-gray-100">
-                        <input
-                            type="text"
-                            placeholder="Rechercher..."
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
-                            className="w-full rounded-md border border-gray-200 px-3 py-1.5 text-sm focus:border-brand-blue focus:outline-none"
-                            onClick={(e) => e.stopPropagation()}
-                        />
-                    </div>
-
-                    {/* Options */}
-                    <div className="max-h-60 overflow-y-auto">
-                        {filteredOptions.length === 0 ? (
-                            <div className="px-4 py-3 text-sm text-brand-gray text-center">
-                                Aucun résultat
-                            </div>
-                        ) : (
-                            filteredOptions.map((option) => (
-                                <button
-                                    key={option.value}
-                                    onClick={() => {
-                                        onValueChange(option.value);
-                                        setIsOpen(false);
-                                        setSearchTerm("");
-                                    }}
-                                    className={`
-                                        w-full px-4 py-2.5 text-left transition-colors
-                                        hover:bg-brand-blue/10
-                                        flex items-center justify-between
-                                        ${value === option.value ? "bg-brand-blue/5" : ""}
-                                    `}
-                                >
-                                    <div className="flex flex-col">
-                                        <span className="flex items-center gap-2 text-sm font-medium text-brand-navy">
-                                            {option.icon}
-                                            {option.label}
-                                            {option.price && (
-                                                <span className="text-xs text-brand-blue ml-2">
-                                                    {option.price} FCFA
-                                                </span>
-                                            )}
-                                        </span>
-                                        {option.description && (
-                                            <span className="text-xs text-brand-gray">
-                                                {option.description}
-                                            </span>
-                                        )}
-                                    </div>
-                                    {value === option.value && (
-                                        <Check className="h-4 w-4 text-brand-blue" />
-                                    )}
-                                </button>
-                            ))
-                        )}
-                    </div>
-                </div>
-            )}
-        </div>
-    );
-}
+export {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+};
