@@ -1,0 +1,19 @@
+version: '3.8'
+
+services:
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: socialboost-frontend
+    restart: always
+    ports:
+      - "3003:3000"  # ← Changé de 3000 à 3002
+    environment:
+      - NEXT_PUBLIC_API_URL=https://api.socialboost.igortek.com
+    networks:
+      - sms-network
+
+networks:
+  sms-network:
+    driver: bridge
