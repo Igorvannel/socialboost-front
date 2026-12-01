@@ -16,6 +16,7 @@ export type ServiceCategory =
   | "reactions";
 
 export type OrderStatus =
+  | "queued"
   | "pending"
   | "in_progress"
   | "completed"
@@ -40,7 +41,7 @@ export interface UserProfile {
 }
 
 export interface SmmService {
-  id: number;
+  id: string;
   name: string;
   platform: Platform;
   category: ServiceCategory;
@@ -56,13 +57,157 @@ export interface SmmService {
 
 export interface OrderHistoryItem {
   id: number;
+  orderNumber: string;
+  serviceId?: string;
   service: string;
   platform: Platform;
   link: string;
   quantity: number;
   cost: number;
+  refundedAmount: number;
   status: OrderStatus;
+  startCount?: number | null;
+  remains?: number | null;
   createdAt: string;
+}
+
+export interface OrderResult {
+  id: number;
+  orderNumber: string;
+  serviceName: string;
+  quantity: number;
+  charge: number;
+  balance: number;
+  status: OrderStatus;
+}
+
+export interface OrderRules {
+  minOrderXaf: number;
+  currency: string;
+}
+
+/* ==================== ADMIN ==================== */
+
+export interface AdminService {
+  id: string;
+  name: string;
+  platform: Platform;
+  category: ServiceCategory;
+  quality: "standard" | "high" | "low";
+  provider: string;
+  providerServiceId: number;
+  providerOfferName: string | null;
+  cost: number | null;
+  backupProvider: string | null;
+  backupProviderServiceId: number | null;
+  backupOfferName: string | null;
+  backupCost: number | null;
+  sellingPrice: number;
+  marginPercent: number | null;
+  suggestedPrice: number | null;
+  minOrder: number;
+  maxOrder: number;
+  unit: string;
+  guarantee: string | null;
+  speed: string | null;
+  enabled: boolean;
+  autoDisabledReason: string | null;
+  lastPriceCheckAt: string | null;
+}
+
+export interface Provider {
+  code: string;
+  name: string;
+  apiUrl: string;
+  hasKey: boolean;
+  keyHint: string | null;
+  enabled: boolean;
+  priority: number;
+  balance: number | null;
+  currency: string | null;
+  offerCount: number | null;
+  lastCheckedAt: string | null;
+  lastSyncAt: string | null;
+  lastError: string | null;
+}
+
+export interface ProviderOffer {
+  provider: string;
+  serviceId: number;
+  name: string;
+  category: string;
+  rateUsd: number;
+  costXaf: number;
+  min: number;
+  max: number;
+  refillApi: boolean;
+  cancel: boolean;
+  dripfeed: boolean;
+}
+
+export interface Page<T> {
+  content: T[];
+  totalElements: number;
+  totalPages: number;
+  number: number;
+}
+
+export interface PricingSettings {
+  usdXafRate: number;
+  targetMarginPercent: number;
+  orderMinMarginPercent: number;
+  minOrderXaf: number;
+  autoSwitch: boolean;
+  autoDisable: boolean;
+  lastRunAt: string | null;
+}
+
+export interface PriceCheck {
+  serviceId: string;
+  name: string;
+  provider: string;
+  providerServiceId: number;
+  cost: number | null;
+  sellingPrice: number;
+  marginPercent: number | null;
+  action: "OK" | "SWITCHED" | "DISABLED" | "REENABLED" | "LOW_MARGIN" | "STILL_DISABLED";
+  detail: string | null;
+}
+
+export interface AdminOrder {
+  id: number;
+  orderNumber: string;
+  username: string;
+  serviceKey: string | null;
+  serviceName: string | null;
+  platform: Platform | null;
+  link: string;
+  quantity: number;
+  charge: number;
+  providerCost: number | null;
+  refundedAmount: number | null;
+  provider: string | null;
+  providerServiceId: number | null;
+  providerOrderId: number | null;
+  status: OrderStatus;
+  queueReason: "FUNDS" | "UNREACHABLE" | "UNCERTAIN" | null;
+  lastError: string | null;
+  sendAttempts: number | null;
+  createdAt: string;
+  queuedAt: string | null;
+}
+
+export interface QueueSummary {
+  provider: string;
+  orders: number;
+  providerCostXaf: number;
+}
+
+export interface RelaunchResult {
+  orderId: number;
+  orderNumber: string;
+  status: OrderStatus;
+  message: string;
 }
 
 export type TransactionType =

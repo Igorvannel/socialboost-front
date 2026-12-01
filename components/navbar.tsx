@@ -61,7 +61,7 @@ export function Navbar() {
             })}
             {isAdmin && (
               <Link
-                href="/admin/services"
+                href="/admin/orders"
                 className={cn(
                   "flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
                   pathname?.startsWith("/admin") ? "bg-brand-offwhite text-brand-navy" : "text-brand-gray hover:text-brand-navy"
@@ -130,7 +130,7 @@ export function Navbar() {
           ))}
           {isAdmin && (
             <Link
-              href="/admin/services"
+              href="/admin/orders"
               onClick={() => setMobileOpen(false)}
               className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-brand-navy hover:bg-brand-offwhite"
             >
