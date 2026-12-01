@@ -16,6 +16,7 @@ import { Search, ListOrdered } from "lucide-react";
 
 const STATUS_FILTERS: { value: OrderStatus | "all"; label: string }[] = [
   { value: "all", label: "Toutes" },
+  { value: "queued", label: "En préparation" },
   { value: "pending", label: "En attente" },
   { value: "in_progress", label: "En cours" },
   { value: "completed", label: "Terminées" },
@@ -107,7 +108,14 @@ export default function OrdersPage() {
                         </div>
                       </td>
                       <td className="px-5 py-4 text-brand-gray">{order.quantity.toLocaleString("fr-FR")}</td>
-                      <td className="px-5 py-4"><PriceTag amount={order.cost} /></td>
+                      <td className="px-5 py-4">
+                        <PriceTag amount={order.cost} />
+                        {order.refundedAmount > 0 && (
+                          <p className="mt-0.5 text-xs text-brand-green-dark">
+                            Remboursé {order.refundedAmount.toLocaleString("fr-FR")} FCFA
+                          </p>
+                        )}
+                      </td>
                       <td className="px-5 py-4"><StatusBadge status={order.status} /></td>
                       <td className="px-5 py-4 text-brand-gray">{formatDate(order.createdAt)}</td>
                     </tr>

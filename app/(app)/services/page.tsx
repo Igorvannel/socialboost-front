@@ -18,7 +18,7 @@ import { PriceTag } from "@/components/price-tag";
 import { PlatformIcon, platformLabel, PLATFORMS } from "@/components/platform-icon";
 import { api, ApiError } from "@/lib/api";
 import { useAuthStore } from "@/lib/store";
-import type { SmmService } from "@/lib/types";
+import type { OrderResult, OrderRules, SmmService } from "@/lib/types";
 import {
     PackageSearch,
     Loader2,
@@ -466,21 +466,26 @@ function OrderForm({
 }) {
     const [link, setLink] = useState("");
     const [quantity, setQuantity] = useState<number>(1000);
+    const [reviewing, setReviewing] = useState(false);
     const queryClient = useQueryClient();
+    const { data: rules } = useQuery({
+        queryKey: ["orders", "rules"],
+        queryFn: () => api.get<OrderRules>("/api/services/rules"),
+        staleTime: 10 * 60_000,
+    });
+
+    // Any change sends the customer back to the form: the recap must show exactly what will be paid.
+    useEffect(() => setReviewing(false), [service?.id, link, quantity]);
     const updateBalance = useAuthStore((s) => s.updateBalance);
     const profile = useAuthStore((s) => s.profile);
 
+    // Same rule as the server: selling price is per 1000 units, rounded up to the franc.
     const estimatedCost = useMemo(() => {
         if (!service || !quantity) return 0;
-        const unitMultiplier = service.unit === "1k" ? 1000 : 1;
-        return (service.sellingPrice / unitMultiplier) * quantity;
+        return Math.ceil((service.sellingPrice * quantity) / 1000);
     }, [service, quantity]);
 
-    const pricePerUnit = useMemo(() => {
-        if (!service) return "0";
-        const unitMultiplier = service.unit === "1k" ? 1000 : 1;
-        return (service.sellingPrice / unitMultiplier).toFixed(0);
-    }, [service]);
+    const pricePerUnit = useMemo(() => (service ? service.sellingPrice.toLocaleString("fr-FR") : "0"), [service]);
 
     const quality = service?.quality as QualityLevel;
     const qualityIcon = quality ? QUALITY_ICONS[quality] : null;
@@ -489,20 +494,23 @@ function OrderForm({
     const mutation = useMutation({
         mutationFn: () => {
             if (!service) throw new Error("Aucun service sélectionné");
-            return api.post("/api/orders", {
+            return api.post<OrderResult>("/api/orders", {
                 service: service.id,
-                link,
+                link: link.trim(),
                 quantity,
-                quality: service.quality,
-                platform: selectedPlatform,
             });
         },
-        onSuccess: () => {
-            toast.success("Commande passée avec succès ! 🎉");
+        onSuccess: (r) => {
+            toast.success(
+                r.status === "queued"
+                    ? `Commande ${r.orderNumber} reçue : elle démarre très bientôt.`
+                    : `Commande ${r.orderNumber} lancée ! 🎉`,
+            );
             setLink("");
-            setQuantity(1000);
+            setQuantity(service?.minOrder && service.minOrder > 1000 ? service.minOrder : 1000);
+            setReviewing(false);
             queryClient.invalidateQueries({ queryKey: ["orders"] });
-            if (profile) updateBalance(profile.balance - estimatedCost);
+            updateBalance(r.balance);
         },
         onError: (err) => {
             toast.error(err instanceof ApiError ? err.message : "Impossible de passer la commande.");
@@ -525,6 +533,8 @@ function OrderForm({
 
     const invalidQuantity = quantity > 0 && (quantity < service.minOrder || quantity > service.maxOrder);
     const insufficientBalance = !!profile && estimatedCost > profile.balance;
+    const belowMinimum = !!rules && quantity > 0 && !invalidQuantity && estimatedCost < rules.minOrderXaf;
+    const canReview = !!link.trim() && !!quantity && !invalidQuantity && !insufficientBalance && !belowMinimum;
 
     return (
         <Card>
@@ -548,7 +558,7 @@ function OrderForm({
                 <div>
                     <p className="text-sm font-medium text-brand-gray">Lien vers la page</p>
                     <Input
-                        placeholder="www.facebook.com/yourpage"
+                        placeholder={LINK_PLACEHOLDERS[service.platform] ?? "https://…"}
                         value={link}
                         onChange={(e) => setLink(e.target.value)}
                         className="mt-1 bg-white border-2 border-gray-200 focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/20"
@@ -581,7 +591,13 @@ function OrderForm({
                     {insufficientBalance && (
                         <p className="text-xs text-red-600 mt-1 flex items-center gap-1">
                             <AlertCircle className="h-3 w-3" />
-                            Solde insuffisant
+                            Solde insuffisant : rechargez votre compte
+                        </p>
+                    )}
+                    {belowMinimum && rules && (
+                        <p className="text-xs text-red-600 mt-1 flex items-center gap-1">
+                            <AlertCircle className="h-3 w-3" />
+                            Montant minimum : {rules.minOrderXaf} FCFA. Augmentez la quantité.
                         </p>
                     )}
                 </div>
@@ -592,10 +608,10 @@ function OrderForm({
                         <p className="text-sm font-medium text-brand-gray">Prix total</p>
                         <div className="text-right">
                             <p className="text-xl font-bold text-brand-navy">
-                                {estimatedCost.toFixed(2)} XAF
+                                {estimatedCost.toLocaleString("fr-FR")} FCFA
                             </p>
                             <p className="text-xs text-brand-gray">
-                                {pricePerUnit} XAF / {service.unit}
+                                {pricePerUnit} FCFA les 1 000
                             </p>
                         </div>
                     </div>
@@ -612,34 +628,48 @@ function OrderForm({
                     <div className="flex justify-between text-sm mt-1">
                         <span className="text-brand-gray">Garantie</span>
                         <span className="font-medium text-green-600">
-                            {service.guarantee && service.guarantee !== "no_refill"
-                                ? service.guarantee.replace(/_/g, ' ').replace('days', 'Mois')
-                                : "Sans garantie"}
+                            {guaranteeLabel(service.guarantee)}
                         </span>
                     </div>
                 </div>
 
-                {/* Bouton */}
-                <Button
-                    className="w-full bg-brand-blue hover:bg-brand-blue-dark text-white font-semibold py-6 text-base"
-                    disabled={
-                        !link ||
-                        !quantity ||
-                        invalidQuantity ||
-                        insufficientBalance ||
-                        mutation.isPending
-                    }
-                    onClick={() => mutation.mutate()}
-                >
-                    {mutation.isPending ? (
-                        <>
-                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                            Traitement...
-                        </>
-                    ) : (
-                        "Commander maintenant"
-                    )}
-                </Button>
+                {/* Récapitulatif puis confirmation : rien n'est débité avant "Confirmer" */}
+                {reviewing ? (
+                    <div className="space-y-3 rounded-xl border-2 border-brand-blue/30 bg-brand-blue/5 p-4">
+                        <p className="text-sm font-semibold text-brand-navy">Vérifiez votre commande</p>
+                        <dl className="space-y-1.5 text-sm">
+                            <RecapRow label="Service" value={service.name} />
+                            <RecapRow label="Lien" value={link.trim()} mono />
+                            <RecapRow label="Quantité" value={quantity.toLocaleString("fr-FR")} />
+                            <RecapRow label="Total" value={`${estimatedCost.toLocaleString("fr-FR")} FCFA`} strong />
+                            {profile && (
+                                <RecapRow
+                                    label="Solde après"
+                                    value={`${Math.max(0, profile.balance - estimatedCost).toLocaleString("fr-FR")} FCFA`}
+                                />
+                            )}
+                        </dl>
+                        <p className="text-xs text-brand-gray">
+                            Le profil ou la publication doit être public. Une commande sur un mauvais lien ne peut pas être remboursée.
+                        </p>
+                        <div className="grid grid-cols-2 gap-2">
+                            <Button variant="outline" onClick={() => setReviewing(false)} disabled={mutation.isPending}>
+                                Modifier
+                            </Button>
+                            <Button onClick={() => mutation.mutate()} disabled={mutation.isPending}>
+                                {mutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Confirmer et payer"}
+                            </Button>
+                        </div>
+                    </div>
+                ) : (
+                    <Button
+                        className="w-full bg-brand-blue hover:bg-brand-blue-dark text-white font-semibold py-6 text-base"
+                        disabled={!canReview}
+                        onClick={() => setReviewing(true)}
+                    >
+                        Vérifier ma commande
+                    </Button>
+                )}
 
                 {/* Informations importantes */}
                 <div className="rounded-lg bg-amber-50 border border-amber-200 p-3">
@@ -661,5 +691,32 @@ function OrderForm({
                 </a>
             </CardContent>
         </Card>
+    );
+}
+
+const LINK_PLACEHOLDERS: Record<string, string> = {
+    instagram: "https://www.instagram.com/p/… ou /votre_compte",
+    tiktok: "https://www.tiktok.com/@compte/video/…",
+    facebook: "https://www.facebook.com/votre.page",
+    youtube: "https://www.youtube.com/watch?v=…",
+    telegram: "https://t.me/votre_canal",
+    twitter: "https://x.com/compte/status/…",
+};
+
+function guaranteeLabel(g?: string | null) {
+    if (!g || g === "no_refill") return "Sans garantie";
+    if (g.startsWith("lifetime")) return "Garantie à vie";
+    const days = g.match(/^(\d+)_days/);
+    return days ? `Garantie ${days[1]} jours` : g.replace(/_/g, " ");
+}
+
+function RecapRow({ label, value, strong, mono }: { label: string; value: string; strong?: boolean; mono?: boolean }) {
+    return (
+        <div className="flex justify-between gap-4">
+            <dt className="shrink-0 text-brand-gray">{label}</dt>
+            <dd className={`min-w-0 break-all text-right text-brand-navy ${strong ? "font-bold" : ""} ${mono ? "font-mono text-xs" : ""}`}>
+                {value}
+            </dd>
+        </div>
     );
 }
