@@ -1,17 +1,14 @@
 "use client";
 
-import { useState, useMemo } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { TopUpCard } from "@/components/top-up-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { PriceTag } from "@/components/price-tag";
 import { EmptyState } from "@/components/empty-state";
 import { RowSkeleton } from "@/components/loading-skeleton";
 import { ErrorState } from "@/components/error-state";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useAuthStore } from "@/lib/store";
 import { formatDate } from "@/lib/utils";
 import type { Transaction } from "@/lib/types";
@@ -21,15 +18,11 @@ import {
   ArrowUpCircle,
   Settings2,
   Receipt,
-  Loader2,
-  AlertCircle,
-  RefreshCw
 } from "lucide-react";
 
 // ============================================
 // CONSTANTES
 // ============================================
-const PRESETS = [2000, 5000, 10000, 25000, 50000];
 
 // ✅ CONFIGURATION COMPLÈTE AVEC FALLBACK
 const TYPE_CONFIG: Record<Transaction["type"], { label: string; icon: React.ElementType; positive: boolean }> = {
@@ -52,10 +45,7 @@ const DEFAULT_CONFIG = {
 // COMPOSANT PRINCIPAL
 // ============================================
 export default function WalletPage() {
-  const { profile, updateBalance } = useAuthStore((s) => s);
-  const queryClient = useQueryClient();
-  const [amount, setAmount] = useState<number>(5000);
-  const [customAmount, setCustomAmount] = useState<string>("");
+  const { profile } = useAuthStore((s) => s);
 
   // ============================================
   // RÉCUPÉRATION DES TRANSACTIONS
@@ -89,30 +79,6 @@ export default function WalletPage() {
     style: "currency",
     currency: "XAF",
     maximumFractionDigits: 0,
-  });
-
-  // ============================================
-  // MUTATION DÉPÔT
-  // ============================================
-  const deposit = useMutation({
-    mutationFn: () => api.post<{ message: string; newBalance: number }>(
-        "/api/payment/deposit",
-        { amount }
-    ),
-    onSuccess: (data) => {
-      toast.success("Dépôt effectué avec succès.");
-      if (data.newBalance !== undefined) {
-        updateBalance(data.newBalance);
-      } else if (profile) {
-        updateBalance(profile.balance + amount);
-      }
-      queryClient.invalidateQueries({ queryKey: ["transactions"] });
-      setAmount(5000);
-      setCustomAmount("");
-    },
-    onError: (err) => {
-      toast.error(err instanceof ApiError ? err.message : "Le dépôt a échoué.");
-    },
   });
 
   // ============================================
@@ -169,7 +135,7 @@ export default function WalletPage() {
             aria-label="Résumé et recharge du portefeuille"
         >
           {/* Carte Solde */}
-          <Card className="bg-brand-blue lg:col-span-1">
+          <Card className="h-fit bg-brand-blue lg:col-span-1">
             <CardContent className="flex flex-col gap-3 p-6">
             <span
                 className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/15"
@@ -186,65 +152,7 @@ export default function WalletPage() {
             </CardContent>
           </Card>
 
-          {/* Carte Rechargement */}
-          <Card className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle>Recharger le solde</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4 pt-4">
-              <div className="flex flex-wrap gap-2">
-                {PRESETS.map((preset) => (
-                    <button
-                        key={preset}
-                        onClick={() => {
-                          setAmount(preset);
-                          setCustomAmount("");
-                        }}
-                        className={`rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
-                            amount === preset && !customAmount
-                                ? "border-brand-blue bg-brand-blue/10 text-brand-blue"
-                                : "border-brand-gray-light text-brand-gray hover:text-brand-navy hover:border-brand-gray"
-                        }`}
-                    >
-                      {preset.toLocaleString("fr-FR")} FCFA
-                    </button>
-                ))}
-              </div>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                <div className="flex-1 space-y-1.5">
-                  <Label htmlFor="amount">
-                    Montant personnalisé
-                    <span className="ml-1 text-xs text-brand-gray">(FCFA)</span>
-                  </Label>
-                  <Input
-                      id="amount"
-                      type="number"
-                      min={100}
-                      step={100}
-                      placeholder="1000"
-                      value={customAmount || (PRESETS.includes(amount) ? "" : amount)}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setCustomAmount(val);
-                        if (val) setAmount(Number(val));
-                      }}
-                      className="[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                  />
-                </div>
-                <Button
-                    onClick={() => deposit.mutate()}
-                    disabled={!amount || amount < 100 || deposit.isPending}
-                    className="shrink-0"
-                >
-                  {deposit.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                  Recharger
-                </Button>
-              </div>
-              <p className="text-xs text-brand-gray">
-                💳 Paiement Mobile Money (Orange Money / MTN MoMo) — traitement sécurisé.
-              </p>
-            </CardContent>
-          </Card>
+          <TopUpCard />
         </section>
 
         {/* ==========================================
@@ -263,7 +171,7 @@ export default function WalletPage() {
                   <div className="divide-y divide-brand-gray-light/60">
                     {sortedTransactions.map((tx) => {
                       // ✅ RÉCUPÉRATION SÉCURISÉE DE LA CONFIG
-                      const config = TYPE_CONFIG[tx.type] || DEFAULT_CONFIG;
+                      const config = TYPE_CONFIG[String(tx.type).toLowerCase() as Transaction["type"]] || DEFAULT_CONFIG;
                       const Icon = config.icon;
                       const isPositive = config.positive;
 
