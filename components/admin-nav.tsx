@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { Boxes, PlugZap, ListOrdered, BadgePercent, Users } from "lucide-react";
+import { Boxes, PlugZap, ListOrdered, BadgePercent, Users, CreditCard } from "lucide-react";
 
 const TABS = [
   { href: "/admin/orders", label: "Commandes", icon: ListOrdered },
   { href: "/admin/services", label: "Catalogue", icon: Boxes },
   { href: "/admin/providers", label: "Fournisseurs", icon: PlugZap },
   { href: "/admin/pricing", label: "Tarification", icon: BadgePercent },
+  { href: "/admin/payments", label: "Paiements", icon: CreditCard },
   { href: "/admin/users", label: "Utilisateurs", icon: Users },
 ];
 

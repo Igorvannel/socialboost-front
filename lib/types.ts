@@ -225,3 +225,54 @@ export interface Transaction {
   description: string;
   createdAt: string;
 }
+
+/* ==================== PAIEMENTS (SmartPay) ==================== */
+
+export interface PaymentOptions {
+  enabled: boolean;
+  methods: { code: "COLLECT_MTN" | "COLLECT_ORANGE" | "SMARTPAY"; label: string }[];
+  minAmountXaf: number;
+  maxAmountXaf: number;
+  currency: string;
+}
+
+export interface DepositView {
+  reference: string;
+  amount: number;
+  currency: string;
+  method: string;
+  methodLabel: string;
+  status: "pending" | "completed" | "failed" | "expired";
+  checkoutUrl: string | null;
+  failureReason: string | null;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface PaymentSettingsView {
+  enabled: boolean;
+  baseUrl: string;
+  keyId: string | null;
+  mode: "LIVE" | "TEST";
+  hasApiSecret: boolean;
+  hasWebhookSecret: boolean;
+  returnUrl: string | null;
+  cancelUrl: string | null;
+  expiresInMinutes: number;
+  minAmountXaf: number;
+  maxAmountXaf: number;
+  methods: string[];
+  webhookUrl: string;
+}
+
+export interface AdminDeposit {
+  reference: string;
+  username: string;
+  amount: number;
+  method: string;
+  status: DepositView["status"];
+  failureReason: string | null;
+  transactionNo: string | null;
+  createdAt: string;
+  completedAt: string | null;
+}
