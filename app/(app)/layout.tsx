@@ -8,6 +8,7 @@ import { Footer } from "@/components/layout/footer";
 import { useAuthStore } from "@/lib/store";
 import { api } from "@/lib/api";
 import type { UserProfile } from "@/lib/types";
+import { authHref } from "@/lib/auth-redirect";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -42,7 +43,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
     // Si pas de token, rediriger vers login
     if (!token && !hasValidToken) {
-      router.replace("/login");
+      router.replace(authHref("/login", { next: pathname }));
       setIsLoading(false);
     } else {
       setIsLoading(false);
@@ -87,7 +88,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     if (profile === null && !profileLoading && isHydrated) {
       // Si le profil est null et qu'on n'est pas en chargement
       logout();
-      router.replace("/login");
+      router.replace(authHref("/login", { next: pathname }));
     }
   }, [profile, profileLoading, isHydrated, logout, router]);
 
