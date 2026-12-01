@@ -2,97 +2,124 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Logo } from "@/components/logo";
+import { Loader2 } from "lucide-react";
+import { AuthShell, FieldError, FormAlert } from "@/components/auth/auth-shell";
+import { PasswordInput } from "@/components/auth/password-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent } from "@/components/ui/card";
 import { api, ApiError } from "@/lib/api";
+import { authHref, readQueryParam, safeNext } from "@/lib/auth-redirect";
 import { useAuthStore } from "@/lib/store";
-import { Loader2 } from "lucide-react";
+
+type Session = { token: string; id: number; username: string; email: string; roles: string[] };
 
 export default function LoginPage() {
   const router = useRouter();
   const setAuth = useAuthStore((s) => s.setAuth);
-  const [username, setUsername] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
+  const [next, setNext] = useState("/dashboard");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    const target = safeNext(readQueryParam("next"));
+    setNext(target);
+    const id = readQueryParam("id");
+    if (id) setIdentifier(id);
+    // Déjà connecté : pas besoin de se reconnecter.
+    useAuthStore.getState().hydrate();
+    if (useAuthStore.getState().token) router.replace(target);
+  }, [router]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setLoading(true);
     setError(null);
+    setFieldErrors({});
+    const id = identifier.trim();
+    if (!id || !password) {
+      setFieldErrors({
+        ...(!id ? { username: "Saisissez votre email, votre numéro ou votre nom d'utilisateur" } : {}),
+        ...(!password ? { password: "Saisissez votre mot de passe" } : {}),
+      });
+      return;
+    }
+    setLoading(true);
     try {
-      const data = await api.post<{
-        token: string;
-        id: number;
-        username: string;
-        email: string;
-        roles: string[];
-      }>("/api/auth/signin", { username, password }, { auth: false });
+      const data = await api.post<Session>("/api/auth/signin", { username: id, password }, { auth: false });
       setAuth({ id: data.id, username: data.username, email: data.email, roles: data.roles, token: data.token });
-      toast.success(`Bon retour, ${data.username} !`);
-      router.push("/dashboard");
+      toast.success("Connexion réussie");
+      router.replace(next);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Connexion impossible. Réessayez.");
+      if (err instanceof ApiError) {
+        setError(err.status >= 500 ? "Le service est momentanément indisponible. Réessayez dans un instant." : err.message);
+        if (err.fieldErrors) setFieldErrors(err.fieldErrors);
+      } else {
+        setError("Connexion impossible. Vérifiez votre connexion internet et réessayez.");
+      }
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-brand-offwhite/60 px-4">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 flex justify-center">
-          <Link href="/"><Logo /></Link>
-        </div>
-        <Card>
-          <CardContent className="p-7">
-            <h1 className="mb-1 text-xl font-semibold text-brand-navy">Connexion</h1>
-            <p className="mb-6 text-sm text-brand-gray">Accédez à votre tableau de bord SocialBoost.</p>
-
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="username">Nom d'utilisateur</Label>
-                <Input
-                  id="username"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  autoComplete="username"
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="password">Mot de passe</Label>
-                <Input
-                  id="password"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="current-password"
-                  required
-                />
-              </div>
-
-              {error && <p className="text-sm text-red-600">{error}</p>}
-
-              <Button type="submit" className="w-full" disabled={loading}>
-                {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-                Se connecter
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-        <p className="mt-6 text-center text-sm text-brand-gray">
+    <AuthShell
+      title="Connexion"
+      subtitle="Content de vous revoir. Connectez-vous pour suivre vos commandes."
+      footer={
+        <>
           Pas encore de compte ?{" "}
-          <Link href="/register" className="font-medium text-brand-blue hover:underline">
-            Créer un compte
+          <Link href={authHref("/register", { next })} className="font-medium text-brand-blue hover:underline">
+            Créer un compte gratuitement
           </Link>
-        </p>
-      </div>
-    </div>
+        </>
+      }
+    >
+      <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+        <FormAlert message={error} />
+
+        <div className="space-y-1.5">
+          <Label htmlFor="identifier">Email, téléphone ou nom d'utilisateur</Label>
+          <Input
+            id="identifier"
+            name="username"
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder="vous@email.com ou 6XX XX XX XX"
+            aria-invalid={!!fieldErrors.username}
+            aria-describedby="identifier-error"
+            autoFocus
+          />
+          <FieldError id="identifier-error" message={fieldErrors.username} />
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="password">Mot de passe</Label>
+          <PasswordInput
+            id="password"
+            name="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+            aria-invalid={!!fieldErrors.password}
+            aria-describedby="password-error"
+          />
+          <FieldError id="password-error" message={fieldErrors.password} />
+        </div>
+
+        <Button type="submit" size="lg" className="w-full" disabled={loading}>
+          {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+          Se connecter
+        </Button>
+      </form>
+    </AuthShell>
   );
 }
