@@ -1,8 +1,10 @@
 import { Badge } from "@/components/ui/badge";
 import type { OrderStatus } from "@/lib/types";
-import { Clock, Loader2, CheckCircle2, AlertTriangle, XCircle } from "lucide-react";
+import { Clock, Loader2, CheckCircle2, AlertTriangle, XCircle, Hourglass } from "lucide-react";
 
 const CONFIG: Record<OrderStatus, { label: string; variant: "gray" | "blue" | "green" | "red"; icon: React.ElementType }> = {
+  // queued = paid, waiting for the provider (top-up / outage): the customer just sees it being prepared.
+  queued: { label: "En préparation", variant: "gray", icon: Hourglass },
   pending: { label: "En attente", variant: "gray", icon: Clock },
   in_progress: { label: "En cours", variant: "blue", icon: Loader2 },
   completed: { label: "Terminée", variant: "green", icon: CheckCircle2 },
@@ -11,7 +13,7 @@ const CONFIG: Record<OrderStatus, { label: string; variant: "gray" | "blue" | "g
 };
 
 export function StatusBadge({ status }: { status: OrderStatus }) {
-  const { label, variant, icon: Icon } = CONFIG[status];
+  const { label, variant, icon: Icon } = CONFIG[status] ?? CONFIG.pending;
   return (
     <Badge variant={variant}>
       <Icon className={cnIcon(status)} />
