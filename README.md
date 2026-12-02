@@ -27,7 +27,10 @@ L'application démarre sur http://localhost:3000.
 
 ## Notes
 
-- Le dépôt de fonds (`/wallet`) appelle `/api/payment/deposit`, actuellement en mode simulation
-  côté backend (voir le cahier des charges du backend, section Paiements).
+- Recharge du solde : SmartPay Checkout (MTN Mobile Money, Orange Money, compte SmartPay), paramétré dans Admin › Paiements.
+  Le retour de paiement arrive sur `/wallet/return?ref=…`.
+- Parcours client : `/services` (commande, lien vérifié avant paiement, recharge du montant manquant avec reprise de la
+  commande), `/orders` (suivi, détail, actualisation du statut), `/wallet` (recharge, historique), `/settings` (nom, mot de passe).
+- Les tarifs de la page d'accueil viennent de `GET /api/services` (public, prix de vente uniquement).
 - Les routes `/admin/*` sont protégées côté client (masquées si le rôle n'est pas ADMIN) ET
   doivent rester protégées côté API — ne jamais faire confiance uniquement au frontend.
