@@ -87,6 +87,13 @@ export interface OrderHistoryItem {
   remains?: number | null;
   createdAt: string;
   updatedAt?: string | null;
+  /** Still waiting to leave for a provider: the customer may cancel it (refunded). */
+  cancelable?: boolean;
+  /** Guarantee refill: AVAILABLE (can ask now), WAIT (asked < 24 h ago), SUPPORT (through support), EXPIRED, NONE. */
+  refillState?: "AVAILABLE" | "WAIT" | "SUPPORT" | "EXPIRED" | "NONE";
+  refillUntil?: string | null;
+  refillNextAt?: string | null;
+  refillRequestedAt?: string | null;
 }
 
 export interface OrderResult {
@@ -213,6 +220,28 @@ export interface AdminOrder {
   sendAttempts: number | null;
   createdAt: string;
   queuedAt: string | null;
+  refillRequestedAt: string | null;
+  refillStatus: "requested" | "uncertain" | null;
+  refillProviderId: string | null;
+  refillError: string | null;
+  refillCount: number | null;
+}
+
+/** GET /api/admin/stats?days=N (amounts in FCFA). */
+export interface AdminStats {
+  days: number;
+  from: string;
+  topUps: number;
+  topUpCount: number;
+  orders: number;
+  sales: number;
+  providerCost: number;
+  refunds: number;
+  grossMargin: number;
+  queuedOrders: number;
+  canceledOrders: number;
+  newUsers: number;
+  series: { date: string; topUps: number; sales: number; providerCost: number; refunds: number; grossMargin: number; orders: number }[];
 }
 
 export interface QueueSummary {

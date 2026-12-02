@@ -34,11 +34,11 @@ const FAQ = [
   },
   {
     q: "Et si ma commande n'est pas livrée entièrement ?",
-    a: "Si une commande est annulée, elle vous est remboursée sur votre solde. Si elle n'est livrée qu'en partie, la part non livrée vous est remboursée automatiquement.",
+    a: "Si une commande est annulée, elle vous est remboursée sur votre solde. Si elle n'est livrée qu'en partie, la part non livrée vous est remboursée automatiquement. Tant qu'une commande est « En préparation », vous pouvez aussi l'annuler vous-même.",
   },
   {
     q: "Que veut dire « garantie 30 jours » ?",
-    a: "Sur les services garantis, si le nombre baisse pendant la période indiquée, contactez-nous avec votre n° de commande : la baisse est recomplétée.",
+    a: "Sur les services garantis, si le nombre baisse pendant la période indiquée, ouvrez la commande dans « Mes commandes » et touchez « Demander la recharge » : la baisse est recomplétée gratuitement. Pour tout autre souci, contactez-nous avec votre n° de commande.",
   },
 ];
 
