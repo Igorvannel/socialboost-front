@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
@@ -14,8 +14,9 @@ import { CATEGORY_ORDER, QUALITY_LABEL, categoryLabel } from "@/lib/catalog";
 import { PLATFORMS } from "@/components/platform-icon";
 import { RowSkeleton } from "@/components/loading-skeleton";
 import { api, ApiError } from "@/lib/api";
-import type { AdminService, Platform, PricingSettings, Provider } from "@/lib/types";
-import { PackageSearch, Pencil, Plus, Power, Loader2, AlertTriangle } from "lucide-react";
+import type { AdminService, MigrationResult, Platform, PricingSettings, Provider, ProviderMigrationLine, SourceOption } from "@/lib/types";
+import { PackageSearch, Pencil, Plus, Power, Loader2, AlertTriangle, ArrowRightLeft, Search } from "lucide-react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 const err = (e: unknown, fallback: string) => toast.error(e instanceof ApiError ? e.message : fallback);
 
@@ -35,6 +36,7 @@ export default function AdminServicesPage() {
   });
   const [filter, setFilter] = useState<"all" | "on" | "off" | "low">("all");
   const [adding, setAdding] = useState(false);
+  const [migrating, setMigrating] = useState(false);
   const target = settings?.targetMarginPercent ?? 40;
   const refresh = () => qc.invalidateQueries({ queryKey: ["admin", "services"] });
 
@@ -58,11 +60,25 @@ export default function AdminServicesPage() {
         title="Catalogue"
         description={`Ce que vous vendez, chez quel fournisseur, et ce que ça vous rapporte aujourd'hui. Marge cible : ${target} %.`}
         action={
-          <Button onClick={() => setAdding((v) => !v)} variant={adding ? "outline" : "default"}>
-            <Plus className="h-4 w-4" /> Ajouter un service
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => setMigrating((v) => !v)} variant={migrating ? "outline" : "secondary"}>
+              <ArrowRightLeft className="h-4 w-4" /> Migrer les sources
+            </Button>
+            <Button onClick={() => setAdding((v) => !v)} variant={adding ? "outline" : "default"}>
+              <Plus className="h-4 w-4" /> Ajouter un service
+            </Button>
+          </div>
         }
       />
+
+      {migrating && (
+        <MigrationTool
+          providers={providers ?? []}
+          target={target}
+          onDone={refresh}
+          onClose={() => setMigrating(false)}
+        />
+      )}
 
       {adding && <CreateForm providers={providers ?? []} onDone={() => { setAdding(false); refresh(); }} />}
 
@@ -202,6 +218,16 @@ function EditForm({ s, providers, onDone }: { s: AdminService; providers: Provid
         </select>
       </Field>
       <Field label="N° service de secours"><Input type="number" value={f.backupProviderServiceId} onChange={set("backupProviderServiceId")} /></Field>
+      <SourceFinder
+        s={s}
+        provider={f.provider}
+        onPick={(o, applyPrice) => setF((x) => ({
+          ...x,
+          provider: o.provider,
+          providerServiceId: String(o.providerServiceId),
+          ...(applyPrice ? { sellingPrice: String(o.suggestedPrice) } : {}),
+        }))}
+      />
       <div className="flex gap-2 sm:col-span-2 lg:col-span-4">
         <Button onClick={() => save.mutate()} disabled={save.isPending}>
           {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Enregistrer"}
@@ -211,6 +237,256 @@ function EditForm({ s, providers, onDone }: { s: AdminService; providers: Provid
       </div>
     </div>
   );
+}
+
+/** Search the equivalent offers at another provider and fill the provider id instead of copying it by hand. */
+function SourceFinder({ s, provider, onPick }: {
+  s: AdminService;
+  provider: string;
+  onPick: (o: SourceOption, applyPrice: boolean) => void;
+}) {
+  const [options, setOptions] = useState<SourceOption[] | null>(null);
+  const [applyPrice, setApplyPrice] = useState(false);
+  const search = useMutation({
+    mutationFn: () => api.get<SourceOption[]>(
+      `/api/admin/services/${s.id}/alternatives?provider=${encodeURIComponent(provider)}&limit=12`),
+    onSuccess: (r) => {
+      setOptions(r);
+      if (r.length === 0) toast.info("Aucune offre équivalente trouvée. Essayez « Fournisseurs › Comparer les offres ».");
+    },
+    onError: (e) => err(e, "Recherche impossible."),
+  });
+
+  return (
+    <div className="space-y-2 rounded-xl border border-brand-gray-light/60 bg-white p-3 sm:col-span-2 lg:col-span-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" size="sm" variant="outline" onClick={() => search.mutate()} disabled={search.isPending || !provider}>
+          {search.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+          Chercher l&apos;équivalent chez ce fournisseur
+        </Button>
+        <label className="flex items-center gap-2 text-xs text-brand-gray">
+          <input type="checkbox" checked={applyPrice} onChange={(e) => setApplyPrice(e.target.checked)} />
+          Ajuster le prix de vente à la marge cible
+        </label>
+      </div>
+      {options && options.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="border-b border-brand-gray-light/60 text-left text-brand-gray">
+                <th className="px-2 py-2 font-medium">Offre</th>
+                <th className="px-2 py-2 font-medium">N°</th>
+                <th className="px-2 py-2 font-medium text-right">Coût</th>
+                <th className="px-2 py-2 font-medium text-right">Marge</th>
+                <th className="px-2 py-2 font-medium">Min – Max</th>
+                <th className="px-2 py-2 font-medium">Score</th>
+                <th className="px-2 py-2" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-brand-gray-light/60">
+              {options.map((o) => (
+                <tr key={`${o.provider}-${o.providerServiceId}`}>
+                  <td className="px-2 py-2 text-brand-navy">
+                    <span className="font-medium">{o.offerName}</span>
+                    <span className="block text-brand-gray">{o.matchReason}</span>
+                  </td>
+                  <td className="px-2 py-2 font-mono text-brand-navy">{o.providerServiceId}</td>
+                  <td className="px-2 py-2 text-right font-semibold text-brand-navy">{o.cost.toLocaleString("fr-FR")} F</td>
+                  <td className={`px-2 py-2 text-right font-semibold ${(o.marginPercent ?? -1) < 0 ? "text-red-600" : "text-brand-green-dark"}`}>
+                    {o.marginPercent != null ? `${o.marginPercent} %` : "—"}
+                  </td>
+                  <td className="px-2 py-2 text-brand-gray">
+                    {o.minQty?.toLocaleString("fr-FR") ?? "?"} – {o.maxQty?.toLocaleString("fr-FR") ?? "?"}
+                  </td>
+                  <td className="px-2 py-2"><Badge variant={scoreVariant(o.score)}>{o.score}</Badge></td>
+                  <td className="px-2 py-2 text-right">
+                    <Button type="button" size="sm" onClick={() => {
+                      onPick(o, applyPrice);
+                      toast.success(`Offre ${o.provider} #${o.providerServiceId} sélectionnée. Enregistrez pour appliquer.`);
+                    }}>Utiliser</Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function scoreVariant(score: number): "green" | "blue" | "amber" {
+  return score >= 85 ? "green" : score >= 75 ? "blue" : "amber";
+}
+
+/** Re-source the whole catalogue to one provider: preview every match, select the safe ones, apply. */
+function MigrationTool({ providers, target, onDone, onClose }: {
+  providers: Provider[];
+  target: number;
+  onDone: () => void;
+  onClose: () => void;
+}) {
+  const [to, setTo] = useState(providers.find((p) => p.code === "morethanpanel")?.code ?? providers[0]?.code ?? "");
+  const [plan, setPlan] = useState<ProviderMigrationLine[] | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [applyPrice, setApplyPrice] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+
+  useEffect(() => {
+    if (!to && providers[0]) setTo(providers.find((p) => p.code === "morethanpanel")?.code ?? providers[0].code);
+  }, [providers, to]);
+
+  const analyze = useMutation({
+    mutationFn: () => api.get<ProviderMigrationLine[]>(`/api/admin/services/migration-plan?to=${encodeURIComponent(to)}`),
+    onSuccess: (r) => {
+      setPlan(r);
+      const auto = new Set(r.filter((l) => !l.alreadyOnTarget && l.targetServiceId != null && l.score >= 70).map((l) => l.serviceId));
+      setSelected(auto);
+      toast.success(`${auto.size} service(s) pré-sélectionné(s) sur ${r.length}. Vérifiez avant d'appliquer.`);
+    },
+    onError: (e) => err(e, "Analyse impossible."),
+  });
+
+  const apply = useMutation({
+    mutationFn: () => api.post<MigrationResult[]>("/api/admin/services/migration-apply", {
+      provider: to,
+      keepOldAsBackup: true,
+      applySuggestedPrice: applyPrice,
+      items: (plan ?? []).filter((l) => selected.has(l.serviceId) && l.targetServiceId != null)
+        .map((l) => ({ serviceId: l.serviceId, providerServiceId: l.targetServiceId })),
+    }),
+    onSuccess: (r) => {
+      const ok = r.filter((x) => x.ok).length;
+      const failed = r.filter((x) => !x.ok);
+      setConfirm(false);
+      setPlan(null);
+      setSelected(new Set());
+      onDone();
+      toast.success(`${ok} service(s) migré(s) vers ${providerName(providers, to)}.`);
+      if (failed.length) toast.error(`${failed.length} échec(s) : ${failed[0].message}`);
+    },
+    onError: (e) => { setConfirm(false); err(e, "Migration impossible."); },
+  });
+
+  const toggle = (id: string) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const selectable = (plan ?? []).filter((l) => !l.alreadyOnTarget && l.targetServiceId != null);
+  const select = (on: boolean) => setSelected(on ? new Set(selectable.map((l) => l.serviceId)) : new Set());
+  const count = (plan ?? []).filter((l) => selected.has(l.serviceId)).length;
+  const selectClass = "h-11 rounded-xl border border-brand-gray-light bg-white px-3 text-sm";
+
+  return (
+    <Card>
+      <CardContent className="space-y-4 pt-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="flex items-center gap-2 font-semibold text-brand-navy"><ArrowRightLeft className="h-4 w-4" /> Migrer les sources</p>
+            <p className="text-sm text-brand-gray">
+              Compare chaque service aux offres d&apos;un fournisseur, propose la meilleure correspondance et permet de tout
+              basculer en une fois. Marge cible actuelle : {target} %. Rien n&apos;est modifié avant « Appliquer ».
+            </p>
+          </div>
+          <Button variant="ghost" onClick={onClose}>Fermer</Button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select aria-label="Fournisseur cible" className={selectClass} value={to} onChange={(e) => { setTo(e.target.value); setPlan(null); setSelected(new Set()); }}>
+            {providers.map((p) => <option key={p.code} value={p.code}>{p.name}{p.enabled ? "" : " (désactivé)"}</option>)}
+          </select>
+          <Button onClick={() => analyze.mutate()} disabled={!to || analyze.isPending}>
+            {analyze.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />} Analyser
+          </Button>
+          <label className="flex items-center gap-2 text-xs text-brand-gray">
+            <input type="checkbox" checked={applyPrice} onChange={(e) => setApplyPrice(e.target.checked)} />
+            Ajuster les prix de vente à la marge cible
+          </label>
+        </div>
+
+        {plan && (
+          <>
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <Badge variant="navy">{plan.length} services</Badge>
+              <Badge variant="green">{selectable.length} correspondances</Badge>
+              <Badge variant={plan.some((l) => l.matchReason == null) ? "amber" : "gray"}>
+                {plan.filter((l) => l.targetServiceId == null).length} sans équivalent
+              </Badge>
+              <Button size="sm" variant="outline" onClick={() => select(true)}>Tout sélectionner</Button>
+              <Button size="sm" variant="ghost" onClick={() => select(false)}>Aucun</Button>
+            </div>
+            <div className="max-h-[520px] overflow-auto rounded-xl border border-brand-gray-light/60">
+              <table className="w-full text-xs">
+                <thead className="sticky top-0 bg-brand-offwhite">
+                  <tr className="text-left text-brand-gray">
+                    <th className="px-2 py-2" />
+                    <th className="px-2 py-2 font-medium">Service</th>
+                    <th className="px-2 py-2 font-medium">Source actuelle</th>
+                    <th className="px-2 py-2 font-medium">Proposition</th>
+                    <th className="px-2 py-2 font-medium text-right">Marge</th>
+                    <th className="px-2 py-2 font-medium">Score</th>
+                    <th className="px-2 py-2 font-medium">À vérifier</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-brand-gray-light/60 bg-white">
+                  {plan.map((l) => {
+                    const disabled = l.alreadyOnTarget || l.targetServiceId == null;
+                    return (
+                      <tr key={l.serviceId} className={disabled ? "opacity-60" : ""}>
+                        <td className="px-2 py-2">
+                          <input type="checkbox" aria-label={`Sélectionner ${l.serviceName}`} disabled={disabled}
+                            checked={selected.has(l.serviceId)} onChange={() => toggle(l.serviceId)} />
+                        </td>
+                        <td className="px-2 py-2">
+                          <p className="font-medium text-brand-navy">{l.serviceName}</p>
+                          <p className="text-brand-gray">{l.platform} · {l.category} · {l.quality}{l.enabled ? "" : " · désactivé"}</p>
+                        </td>
+                        <td className="px-2 py-2 text-brand-gray">
+                          {l.currentProvider} #{l.currentServiceId ?? "?"}<br />{l.currentCost != null ? `${l.currentCost.toLocaleString("fr-FR")} F` : "coût inconnu"}
+                        </td>
+                        <td className="px-2 py-2 text-brand-navy">
+                          {l.targetServiceId == null ? "—" : (
+                            <>
+                              <span className="font-medium">{l.targetOfferName}</span>
+                              <span className="block text-brand-gray">#{l.targetServiceId} · {l.targetCost?.toLocaleString("fr-FR")} F · {l.matchReason}</span>
+                              {l.alreadyOnTarget && <span className="text-brand-gray">déjà sur ce fournisseur</span>}
+                            </>
+                          )}
+                        </td>
+                        <td className={`px-2 py-2 text-right font-semibold ${(l.marginPercent ?? -1) < target ? "text-red-600" : "text-brand-green-dark"}`}>
+                          {l.marginPercent != null ? `${l.marginPercent} %` : "—"}
+                          {l.suggestedPrice != null && <span className="block font-normal text-brand-gray">conseillé {l.suggestedPrice.toLocaleString("fr-FR")} F</span>}
+                        </td>
+                        <td className="px-2 py-2">{l.targetServiceId == null ? "—" : <Badge variant={scoreVariant(l.score)}>{l.score}</Badge>}</td>
+                        <td className="px-2 py-2 text-amber-700">{l.warning ?? "—"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <Button onClick={() => setConfirm(true)} disabled={count === 0 || apply.isPending}>
+              <ArrowRightLeft className="h-4 w-4" /> Appliquer à {count} service(s)
+            </Button>
+          </>
+        )}
+      </CardContent>
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={setConfirm}
+        title="Appliquer la migration ?"
+        description={`${count} service(s) vont passer sur ${providerName(providers, to)}. L'ancienne source est conservée en secours${applyPrice ? " et les prix de vente seront ajustés à la marge cible" : ", sans changer les prix de vente"}.`}
+        confirmLabel="Migrer"
+        pending={apply.isPending}
+        onConfirm={() => apply.mutate()}
+      />
+    </Card>
+  );
+}
+
+function providerName(providers: Provider[], code: string) {
+  return providers.find((p) => p.code === code)?.name ?? code;
 }
 
 /** New catalog entry: the provider offer number comes from Fournisseurs › Comparer les offres. */
