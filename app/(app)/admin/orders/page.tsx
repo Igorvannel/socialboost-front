@@ -203,6 +203,14 @@ function OrderRow({ order: o, onChange }: { order: AdminOrder; onChange: () => v
             {margin != null ? ` · marge ${margin} %` : ""}
           </p>
           {!!o.refundedAmount && <p className="text-xs text-brand-green-dark">Remboursé {formatFCFA(o.refundedAmount)}</p>}
+          {o.refillRequestedAt && (
+            <p className="text-xs text-brand-gray">
+              Recharge {o.refillStatus === "uncertain" ? "à vérifier" : "demandée"} le {formatDate(o.refillRequestedAt)}
+              {o.refillProviderId ? ` · réf. ${o.refillProviderId}` : ""}
+              {o.refillCount && o.refillCount > 1 ? ` · ${o.refillCount} demandes` : ""}
+            </p>
+          )}
+          {o.refillError && <p className="max-w-xs text-xs text-red-700">Dernier refus de recharge : {o.refillError}</p>}
         </div>
       </div>
 

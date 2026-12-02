@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ChevronRight, Loader2, Minus, Plus, Search, Users } from "lucide-react";
+import { Ban, CheckCircle2, ChevronRight, Loader2, Minus, Plus, Search, Users } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,10 +12,11 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/empty-state";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
 import { api, ApiError } from "@/lib/api";
-import { normalizeRoles } from "@/lib/store";
+import { normalizeRoles, useAuthStore } from "@/lib/store";
 import type { AdminUser, Transaction } from "@/lib/types";
 import { cn, formatDate, formatFCFA, formatNumber, initials } from "@/lib/utils";
 
@@ -105,6 +106,20 @@ function UserDialog({ user, onClose }: { user: AdminUser | null; onClose: () => 
   const [direction, setDirection] = useState<"credit" | "debit">("credit");
   const [amount, setAmount] = useState("");
   const [confirming, setConfirming] = useState(false);
+  const [confirmAccess, setConfirmAccess] = useState(false);
+  const me = useAuthStore((s) => s.profile);
+  const access = useMutation({
+    mutationFn: (enabled: boolean) => api.put(`/api/users/${user!.id}/enabled`, { enabled }),
+    onSuccess: (_r, enabled) => {
+      setConfirmAccess(false);
+      toast.success(enabled ? "Compte réactivé" : "Compte désactivé : il ne peut plus se connecter");
+      qc.invalidateQueries({ queryKey: ["admin", "users"] });
+    },
+    onError: (e) => {
+      setConfirmAccess(false);
+      toast.error(e instanceof ApiError ? e.message : "Action impossible");
+    },
+  });
   const tx = useQuery({
     queryKey: ["admin", "users", user?.id, "transactions"],
     queryFn: () => api.get<Transaction[]>(`/api/transactions/user/${user!.id}`),
@@ -146,7 +161,36 @@ function UserDialog({ user, onClose }: { user: AdminUser | null; onClose: () => 
               <Info label="Dernière connexion" value={formatDate(user.lastLogin)} />
             </div>
 
-            <div className="mt-5 rounded-xl border border-brand-gray-light p-4">
+            <div className="mt-3 flex flex-col gap-2 rounded-xl border border-brand-gray-light p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="flex items-center gap-1.5 text-sm font-semibold text-brand-navy">
+                  {user.enabled ? <CheckCircle2 className="h-4 w-4 text-brand-green-dark" aria-hidden /> : <Ban className="h-4 w-4 text-red-600" aria-hidden />}
+                  {user.enabled ? "Compte actif" : "Compte désactivé"}
+                </p>
+                <p className="text-xs text-brand-gray">
+                  {user.id === me?.id ? "Vous ne pouvez pas désactiver votre propre compte." : user.enabled ? "Un compte désactivé ne peut plus se connecter ni commander." : "Le client ne peut ni se connecter ni commander."}
+                </p>
+              </div>
+              {user.id !== me?.id && (
+                <Button size="sm" variant={user.enabled ? "outline" : "default"} className={user.enabled ? "border-red-200 text-red-700 hover:bg-red-50" : undefined}
+                  onClick={() => (user.enabled ? setConfirmAccess(true) : access.mutate(true))} disabled={access.isPending}>
+                  {access.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {user.enabled ? "Désactiver" : "Réactiver"}
+                </Button>
+              )}
+            </div>
+            <ConfirmDialog
+              open={confirmAccess}
+              onOpenChange={setConfirmAccess}
+              title={`Désactiver le compte de ${user.fullName || user.username} ?`}
+              description="Il ne pourra plus se connecter, et ses sessions ouvertes s'arrêtent tout de suite. Son solde et ses commandes sont conservés ; vous pourrez le réactiver."
+              confirmLabel="Désactiver"
+              destructive
+              pending={access.isPending}
+              onConfirm={() => access.mutate(false)}
+            />
+
+            <div className="mt-3 rounded-xl border border-brand-gray-light p-4">
               <p className="text-sm font-semibold text-brand-navy">Ajuster le solde</p>
               <p className="text-xs text-brand-gray">Geste commercial, correction d&apos;une recharge… Le mouvement apparaît dans l&apos;historique du client.</p>
               <div className="mt-3 grid grid-cols-2 gap-2">
