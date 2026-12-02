@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Logo } from "@/components/logo";
-import { useAuthStore } from "@/lib/store";
+import { useSignOut } from "@/components/navbar";
 import { ECOSYSTEM, IGORTEK, LEGAL } from "@/lib/ecosystem";
 
 /** Footer of the signed-in area: same IGOR TEK model as the public footer (columns, ecosystem, signature). */
 export function Footer() {
   const pathname = usePathname();
-  const { logout } = useAuthStore();
+  const signOut = useSignOut();
   if (pathname === "/login" || pathname === "/signup" || pathname === "/register" || pathname === "/") return null;
 
   return (
@@ -26,16 +26,16 @@ export function Footer() {
             <p className="text-sm font-semibold text-brand-navy">Navigation</p>
             <ul className="mt-4 space-y-2.5 text-sm text-brand-gray">
               <li><Link href="/dashboard" className="hover:text-brand-blue">Tableau de bord</Link></li>
-              <li><Link href="/services" className="hover:text-brand-blue">Nouvelle commande</Link></li>
-              <li><Link href="/orders" className="hover:text-brand-blue">Commandes</Link></li>
+              <li><Link href="/services" className="hover:text-brand-blue">Commander</Link></li>
+              <li><Link href="/orders" className="hover:text-brand-blue">Mes commandes</Link></li>
               <li><Link href="/wallet" className="hover:text-brand-blue">Portefeuille</Link></li>
             </ul>
           </nav>
           <nav aria-label="Compte">
             <p className="text-sm font-semibold text-brand-navy">Compte</p>
             <ul className="mt-4 space-y-2.5 text-sm text-brand-gray">
-              <li><Link href="/settings" className="hover:text-brand-blue">Paramètres</Link></li>
-              <li><button onClick={logout} className="text-red-500 hover:text-red-600">Déconnexion</button></li>
+              <li><Link href="/settings" className="hover:text-brand-blue">Mon compte</Link></li>
+              <li><button type="button" onClick={signOut} className="text-red-600 hover:text-red-700">Se déconnecter</button></li>
             </ul>
           </nav>
           <nav aria-label="Aide et légal">

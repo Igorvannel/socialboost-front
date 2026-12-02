@@ -1,30 +1,23 @@
 "use client";
 
-import { AlertCircle } from "lucide-react";
-import { Button } from "./ui/button";
+import { AlertCircle, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
-interface ErrorStateProps {
-    message: string;
-    onRetry?: () => void;
-}
-
-export function ErrorState({ message, onRetry }: ErrorStateProps) {
-    return (
-        <div className="flex min-h-[400px] flex-col items-center justify-center gap-4">
-            <AlertCircle className="h-12 w-12 text-red-500" />
-            <h3 className="text-lg font-semibold text-brand-navy">
-                Une erreur est survenue
-            </h3>
-            <p className="text-sm text-brand-gray">{message}</p>
-            {onRetry && (
-                <Button
-                    variant="outline"
-                    onClick={onRetry}
-                    className="mt-2"
-                >
-                    Réessayer
-                </Button>
-            )}
-        </div>
-    );
+/** A load failed: say it plainly and offer to try again. The raw API message is never shown here. */
+export function ErrorState({ message, onRetry, compact }: { message: string; onRetry?: () => void; compact?: boolean }) {
+  return (
+    <div className={cn("flex flex-col items-center justify-center gap-3 px-6 text-center", compact ? "py-10" : "min-h-[320px] py-14")} role="alert">
+      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-red-50">
+        <AlertCircle className="h-6 w-6 text-red-600" aria-hidden />
+      </span>
+      <p className="text-sm font-semibold text-brand-navy">Oups, un problème de chargement</p>
+      <p className="max-w-sm text-sm text-brand-gray">{message} Vérifiez votre connexion internet.</p>
+      {onRetry && (
+        <Button variant="outline" size="sm" onClick={onRetry} className="mt-1">
+          <RefreshCw className="h-4 w-4" /> Réessayer
+        </Button>
+      )}
+    </div>
+  );
 }
