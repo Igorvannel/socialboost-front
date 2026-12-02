@@ -1,722 +1,622 @@
 "use client";
 
-import { useMemo, useState, useEffect } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  AlertCircle,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Clock,
+  Info,
+  Loader2,
+  Minus,
+  PackageSearch,
+  Plus,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Wallet,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from "@/components/ui/select";
-import { PriceTag } from "@/components/price-tag";
-import { PlatformIcon, platformLabel, PLATFORMS } from "@/components/platform-icon";
+import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { PageHeader } from "@/components/page-header";
+import { PlatformIcon, PLATFORMS, platformLabel } from "@/components/platform-icon";
 import { api, ApiError } from "@/lib/api";
-import { useAuthStore } from "@/lib/store";
-import type { OrderResult, OrderRules, SmmService } from "@/lib/types";
+import { readQueryParam } from "@/lib/auth-redirect";
 import {
-    PackageSearch,
-    Loader2,
-    ShieldCheck,
-    Clock,
-    Info,
-    PlayCircle,
-    AlertCircle,
-    CheckCircle2,
-    Zap,
-    Users,
-    TrendingUp,
-    Sparkles,
-    Eye,
-    MessageCircle,
-    Share2,
-    Crown,
-    Star,
-    Diamond,
-} from "lucide-react";
+  CATEGORY_ORDER,
+  QUALITY_LABEL,
+  categoryLabel,
+  checkLink,
+  guaranteeLabel,
+  linkHelp,
+  orderPrice,
+  speedLabel,
+} from "@/lib/catalog";
+import { clearDraft, readDraft, saveDraft } from "@/lib/order-draft";
+import { useAuthStore } from "@/lib/store";
+import type { OrderResult, OrderRules, Platform, SmmService } from "@/lib/types";
+import { cn, formatFCFA, formatNumber } from "@/lib/utils";
 
-// ============================================
-// TYPES
-// ============================================
-type QualityLevel = "low" | "standard" | "high" | "premium";
+const QUANTITY_PRESETS = [100, 500, 1000, 2500, 5000, 10000, 25000];
 
-const QUALITY_ICONS: Record<QualityLevel, React.ReactNode> = {
-    low: <span className="text-gray-400">●</span>,
-    standard: <Star className="h-4 w-4 text-blue-500" />,
-    high: <Diamond className="h-4 w-4 text-amber-500" />,
-    premium: <Crown className="h-4 w-4 text-purple-500" />,
-};
+export default function NewOrderPage() {
+  const services = useQuery({ queryKey: ["services"], queryFn: () => api.get<SmmService[]>("/api/services"), staleTime: 5 * 60_000 });
+  const rules = useQuery({ queryKey: ["orders", "rules"], queryFn: () => api.get<OrderRules>("/api/services/rules"), staleTime: 10 * 60_000 });
 
-const QUALITY_LABELS: Record<QualityLevel, string> = {
-    low: "Basse qualité",
-    standard: "Qualité moyenne",
-    high: "Haute qualité",
-    premium: "Premium",
-};
+  const [platform, setPlatform] = useState<Platform>("instagram");
+  const [category, setCategory] = useState<string>("all");
+  const [search, setSearch] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [initial, setInitial] = useState<{ serviceId: string; link: string; quantity: number } | null>(null);
+  // The link typed for one service is kept when the customer switches to another service of the same network.
+  const lastLink = useRef<{ platform: Platform; link: string } | null>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  const restored = useRef(false);
 
-const QUALITY_DESCRIPTIONS: Record<QualityLevel, string> = {
-    low: "Qualité basse, garantie courte, prix économique",
-    standard: "Qualité standard, garantie moyenne, bon rapport qualité/prix",
-    high: "Haute qualité, garantie longue, meilleure rétention",
-    premium: "Qualité premium, garantie maximale, rétention optimale",
-};
+  const all = useMemo(() => services.data ?? [], [services.data]);
+  const available = useMemo(() => new Set(all.map((s) => s.platform)), [all]);
 
-const QUANTITY_PRESETS = [100, 250, 500, 1000, 2500, 5000];
-
-// ============================================
-// COMPOSANT PRINCIPAL
-// ============================================
-export default function ServicesPage() {
-    const { data: services, isLoading } = useQuery({
-        queryKey: ["services"],
-        queryFn: () => api.get<SmmService[]>("/api/services"),
-    });
-
-    const [selectedPlatform, setSelectedPlatform] = useState<string>("");
-    const [selectedCategory, setSelectedCategory] = useState<string>("");
-    const [selectedQuality, setSelectedQuality] = useState<string>("");
-    const [selectedService, setSelectedService] = useState<SmmService | null>(null);
-
-    // ✅ Catégories disponibles
-    const availableCategories = useMemo(() => {
-        if (!services) return [];
-        const categories = new Set<string>();
-        const platformFiltered = selectedPlatform
-            ? services.filter(s => s.platform === selectedPlatform)
-            : services;
-        platformFiltered.forEach(s => categories.add(s.category));
-        return Array.from(categories);
-    }, [services, selectedPlatform]);
-
-    // ✅ Qualités disponibles avec leurs prix (UNIQUEMENT celles qui ont des services)
-    const availableQualities = useMemo(() => {
-        if (!services || !selectedCategory) return [];
-
-        let filtered = services;
-        if (selectedPlatform) {
-            filtered = filtered.filter(s => s.platform === selectedPlatform);
-        }
-        filtered = filtered.filter(s => s.category === selectedCategory);
-
-        // Grouper par qualité avec les prix
-        const qualityMap = new Map<string, { minPrice: number; maxPrice: number; count: number }>();
-
-        filtered.forEach(service => {
-            const quality = service.quality;
-            if (!qualityMap.has(quality)) {
-                qualityMap.set(quality, { minPrice: Infinity, maxPrice: -Infinity, count: 0 });
-            }
-            const data = qualityMap.get(quality)!;
-            data.minPrice = Math.min(data.minPrice, service.sellingPrice);
-            data.maxPrice = Math.max(data.maxPrice, service.sellingPrice);
-            data.count++;
-        });
-
-        // Convertir en tableau et filtrer les qualités sans services
-        const result = Array.from(qualityMap.entries())
-            .filter(([_, data]) => data.count > 0 && data.minPrice > 0 && data.minPrice !== Infinity)
-            .map(([quality, data]) => ({
-                quality,
-                minPrice: data.minPrice,
-                maxPrice: data.maxPrice,
-                count: data.count,
-            }));
-
-        // Trier par ordre de qualité
-        const order = { low: 0, standard: 1, high: 2, premium: 3 };
-        return result.sort((a, b) =>
-            (order[a.quality as QualityLevel] ?? 4) - (order[b.quality as QualityLevel] ?? 4)
-        );
-    }, [services, selectedPlatform, selectedCategory]);
-
-    // ✅ Services disponibles pour la qualité sélectionnée
-    const availableServices = useMemo(() => {
-        if (!services) return [];
-        let filtered = services;
-        if (selectedPlatform) {
-            filtered = filtered.filter(s => s.platform === selectedPlatform);
-        }
-        if (selectedCategory) {
-            filtered = filtered.filter(s => s.category === selectedCategory);
-        }
-        if (selectedQuality) {
-            filtered = filtered.filter(s => s.quality === selectedQuality);
-        }
-        return filtered;
-    }, [services, selectedPlatform, selectedCategory, selectedQuality]);
-
-    // ✅ Sélection automatique du premier service
-    useEffect(() => {
-        if (availableServices.length > 0) {
-            setSelectedService(availableServices[0]);
-        } else {
-            setSelectedService(null);
-        }
-    }, [availableServices]);
-
-    useEffect(() => {
-        setSelectedCategory("");
-        setSelectedQuality("");
-        setSelectedService(null);
-    }, [selectedPlatform]);
-
-    useEffect(() => {
-        setSelectedQuality("");
-        setSelectedService(null);
-    }, [selectedCategory]);
-
-    // Services populaires
-    const popularServices = useMemo(() => {
-        if (!services) return [];
-        return [...services]
-            .sort((a, b) => a.sellingPrice - b.sellingPrice)
-            .slice(0, 6);
-    }, [services]);
-
-    if (isLoading) {
-        return (
-            <div className="flex items-center justify-center h-64">
-                <Loader2 className="h-8 w-8 animate-spin text-brand-blue" />
-            </div>
-        );
+  // Deep links (?platform=, ?service=&link=&quantity=) and the draft saved before a top-up.
+  useEffect(() => {
+    if (restored.current || all.length === 0) return;
+    restored.current = true;
+    const draft = readDraft();
+    const serviceId = readQueryParam("service") ?? draft?.serviceId ?? null;
+    const service = serviceId ? all.find((s) => s.id === serviceId) : undefined;
+    if (service) {
+      setPlatform(service.platform);
+      setSelectedId(service.id);
+      const fromQuery = readQueryParam("service") !== null;
+      setInitial({
+        serviceId: service.id,
+        link: (fromQuery ? readQueryParam("link") : draft?.link) ?? "",
+        quantity: Number(fromQuery ? readQueryParam("quantity") : draft?.quantity) || 0,
+      });
+      return;
     }
+    const p = readQueryParam("platform") as Platform | null;
+    if (p && PLATFORMS.includes(p)) setPlatform(p);
+    else if (!available.has("instagram") && all[0]) setPlatform(all[0].platform);
+  }, [all, available]);
 
-    return (
-        <div className="space-y-6">
-            {/* Header */}
-            <div>
-                <h1 className="text-2xl font-semibold text-brand-navy">Services</h1>
-                <p className="text-sm text-brand-gray">
-                    Sélectionnez une plateforme, une catégorie et une qualité pour commander.
-                </p>
+  const searching = search.trim().length > 0;
+  const categories = useMemo(() => {
+    const set = new Set(all.filter((s) => s.platform === platform).map((s) => s.category));
+    return CATEGORY_ORDER.filter((c) => set.has(c));
+  }, [all, platform]);
+
+  const visible = useMemo(() => {
+    if (searching) {
+      const words = normalize(search).split(/\s+/).filter(Boolean);
+      return all.filter((s) => {
+        const hay = normalize(`${s.name} ${platformLabel(s.platform)} ${categoryLabel(s.category, s.platform)}`);
+        return words.every((w) => hay.includes(w));
+      });
+    }
+    return all
+      .filter((s) => s.platform === platform && (category === "all" || s.category === category))
+      .sort((a, b) => CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category) || a.sellingPrice - b.sellingPrice);
+  }, [all, platform, category, search, searching]);
+
+  const selected = all.find((s) => s.id === selectedId) ?? null;
+
+  function choosePlatform(p: Platform) {
+    setPlatform(p);
+    setCategory("all");
+    setSearch("");
+  }
+
+  function choose(s: SmmService) {
+    setSelectedId(s.id);
+    if (window.matchMedia("(max-width: 1023px)").matches) {
+      requestAnimationFrame(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Nouvelle commande"
+        description="Choisissez un service, collez votre lien, payez avec votre solde. Rien n'est débité avant votre confirmation."
+      />
+
+      {services.isError ? (
+        <Card>
+          <ErrorState message="Le catalogue n'a pas pu être chargé." onRetry={() => services.refetch()} />
+        </Card>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start">
+          <div className="min-w-0 space-y-5">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-gray" aria-hidden />
+              <Input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Rechercher : abonnés TikTok, vues YouTube…"
+                aria-label="Rechercher un service"
+                className="pl-11"
+              />
             </div>
 
-            {/* Services populaires */}
-            {!selectedPlatform && popularServices.length > 0 && (
-                <div className="space-y-3">
-                    <div className="flex items-center gap-2">
-                        <Sparkles className="h-5 w-5 text-amber-500" />
-                        <h2 className="text-sm font-medium text-brand-navy">Services populaires</h2>
+            {!searching && (
+              <>
+                <fieldset className="min-w-0">
+                  <legend className="mb-2 text-sm font-semibold text-brand-navy">1. Réseau social</legend>
+                  <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+                    {PLATFORMS.filter((p) => available.has(p) || services.isLoading).map((p) => (
+                      <Chip key={p} active={platform === p} onClick={() => choosePlatform(p)}>
+                        <PlatformIcon platform={p} className="h-4 w-4" withColor={platform !== p} />
+                        {platformLabel(p)}
+                      </Chip>
+                    ))}
+                  </div>
+                </fieldset>
+
+                {categories.length > 1 && (
+                  <fieldset className="min-w-0">
+                    <legend className="mb-2 text-sm font-semibold text-brand-navy">2. Ce que vous voulez</legend>
+                    <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+                      <Chip active={category === "all"} onClick={() => setCategory("all")} size="sm">Tout</Chip>
+                      {categories.map((c) => (
+                        <Chip key={c} active={category === c} onClick={() => setCategory(c)} size="sm">
+                          {categoryLabel(c, platform)}
+                        </Chip>
+                      ))}
                     </div>
-                    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2">
-                        {popularServices.map((service) => (
-                            <button
-                                key={service.id}
-                                onClick={() => {
-                                    setSelectedPlatform(service.platform);
-                                    setSelectedCategory(service.category);
-                                    setSelectedQuality(service.quality);
-                                    setSelectedService(service);
-                                }}
-                                className="group relative rounded-lg border border-brand-gray-light bg-white p-3 text-left transition-all hover:border-brand-blue hover:shadow-md"
-                            >
-                                <div className="flex items-center gap-2">
-                                    <PlatformIcon platform={service.platform} className="h-4 w-4" />
-                                    <span className="text-xs font-medium text-brand-navy line-clamp-1">
-                                        {service.name}
-                                    </span>
-                                </div>
-                                <PriceTag
-                                    amount={service.sellingPrice}
-                                    className="mt-1 text-xs font-bold text-brand-blue"
-                                />
-                                <span className="absolute -top-1 -right-1">
-                                    <Sparkles className="h-3 w-3 text-amber-400" />
-                                </span>
-                            </button>
-                        ))}
-                    </div>
-                </div>
+                  </fieldset>
+                )}
+              </>
             )}
 
-            {/* Plateformes */}
-            <div className="flex flex-wrap items-center gap-2">
-                {PLATFORMS.map((p) => {
-                    const isSelected = selectedPlatform === p;
-                    return (
-                        <button
-                            key={p}
-                            onClick={() => setSelectedPlatform(p)}
-                            className={`
-                                flex items-center gap-2 rounded-full border-2 px-4 py-2 transition-all
-                                ${isSelected
-                                ? "border-brand-blue bg-brand-blue/10 text-brand-blue shadow-sm"
-                                : "border-gray-200 bg-white text-brand-gray hover:border-brand-gray hover:text-brand-navy"
-                            }
-                            `}
-                        >
-                            <PlatformIcon
-                                platform={p}
-                                className={`h-4 w-4 ${isSelected ? "text-brand-blue" : "text-current"}`}
-                            />
-                            <span className={`text-sm font-medium ${isSelected ? "text-brand-blue" : "text-current"}`}>
-                                {platformLabel(p)}
-                            </span>
-                            {isSelected && (
-                                <button
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        setSelectedPlatform("");
-                                    }}
-                                    className="ml-1 text-brand-blue/50 hover:text-red-500 text-lg leading-none"
-                                >
-                                    ×
-                                </button>
-                            )}
-                        </button>
-                    );
-                })}
-            </div>
-
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-                {/* Configuration */}
-                <div className="lg:col-span-2">
-                    <Card>
-                        <CardHeader>
-                            <CardTitle className="flex items-center gap-2 text-lg">
-                                <PackageSearch className="h-5 w-5 text-brand-blue" />
-                                Configurer votre commande
-                            </CardTitle>
-                        </CardHeader>
-                        <CardContent className="space-y-6 pt-4">
-                            {/* 1. Catégorie de service */}
-                            <div className="space-y-2">
-                                <Label className="text-sm font-medium text-brand-gray">
-                                    1. Catégorie de service
-                                </Label>
-                                <Select
-                                    value={selectedCategory}
-                                    onValueChange={setSelectedCategory}
-                                    disabled={!selectedPlatform}
-                                >
-                                    <SelectTrigger
-                                        className={`
-                                            w-full rounded-lg border-2 px-4 py-2.5 text-sm font-medium transition-all
-                                            bg-white text-brand-navy
-                                            ${selectedCategory ? "border-brand-blue" : "border-gray-200"}
-                                            hover:border-brand-blue
-                                            focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/20
-                                            disabled:opacity-50 disabled:cursor-not-allowed
-                                        `}
-                                    >
-                                        <SelectValue placeholder="Choisissez une catégorie" />
-                                    </SelectTrigger>
-                                    <SelectContent className="bg-white border-2 border-gray-200 shadow-xl rounded-lg overflow-hidden">
-                                        {availableCategories.length === 0 ? (
-                                            <SelectItem value="empty" disabled>
-                                                Aucune catégorie disponible
-                                            </SelectItem>
-                                        ) : (
-                                            availableCategories.map((category) => (
-                                                <SelectItem
-                                                    key={category}
-                                                    value={category}
-                                                    className="px-4 py-2.5 hover:bg-brand-blue/10 focus:bg-brand-blue/10 cursor-pointer transition-colors"
-                                                >
-                                                    <span className="font-medium text-brand-navy capitalize">
-                                                        {category}
-                                                    </span>
-                                                </SelectItem>
-                                            ))
-                                        )}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-
-                            {/* 2. Qualité du service - UNIQUEMENT CELLES AVEC DES SERVICES */}
-                            <div className="space-y-2">
-                                <Label className="text-sm font-medium text-brand-gray">
-                                    2. Qualité du service
-                                </Label>
-                                <Select
-                                    value={selectedQuality}
-                                    onValueChange={setSelectedQuality}
-                                    disabled={!selectedCategory}
-                                >
-                                    <SelectTrigger
-                                        className={`
-                                            w-full rounded-lg border-2 px-4 py-2.5 text-sm font-medium transition-all
-                                            bg-white text-brand-navy
-                                            ${selectedQuality ? "border-brand-blue" : "border-gray-200"}
-                                            hover:border-brand-blue
-                                            focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/20
-                                            disabled:opacity-50 disabled:cursor-not-allowed
-                                        `}
-                                    >
-                                        <SelectValue placeholder="Choisissez une qualité" />
-                                    </SelectTrigger>
-                                    <SelectContent className="bg-white border-2 border-gray-200 shadow-xl rounded-lg overflow-hidden">
-                                        {availableQualities.length === 0 ? (
-                                            <SelectItem value="empty" disabled>
-                                                Aucune qualité disponible
-                                            </SelectItem>
-                                        ) : (
-                                            availableQualities.map(({ quality, minPrice, maxPrice, count }) => {
-                                                const q = quality as QualityLevel;
-                                                const icon = QUALITY_ICONS[q] || null;
-                                                const label = QUALITY_LABELS[q] || quality;
-                                                const description = QUALITY_DESCRIPTIONS[q] || "";
-
-                                                return (
-                                                    <SelectItem
-                                                        key={quality}
-                                                        value={quality}
-                                                        className="px-4 py-2.5 hover:bg-brand-blue/10 focus:bg-brand-blue/10 cursor-pointer transition-colors"
-                                                    >
-                                                        <div className="flex items-center justify-between w-full gap-4">
-                                                            <div className="flex items-center gap-3">
-                                                                <span className="text-lg">{icon}</span>
-                                                                <div>
-                                                                    <span className="font-medium text-brand-navy capitalize">
-                                                                        {label}
-                                                                    </span>
-                                                                    <p className="text-xs text-brand-gray">{description}</p>
-                                                                </div>
-                                                            </div>
-                                                            <div className="text-right shrink-0">
-                                                                <PriceTag
-                                                                    amount={minPrice}
-                                                                    className="text-sm font-bold text-brand-blue"
-                                                                />
-                                                                {minPrice !== maxPrice && (
-                                                                    <span className="text-xs text-brand-gray ml-1">
-                                                                        - {maxPrice}
-                                                                    </span>
-                                                                )}
-                                                                <span className="text-xs text-brand-gray block">
-                                                                    / 1k ({count} services)
-                                                                </span>
-                                                            </div>
-                                                        </div>
-                                                    </SelectItem>
-                                                );
-                                            })
-                                        )}
-                                    </SelectContent>
-                                </Select>
-                                {selectedQuality && (
-                                    <p className="text-xs text-brand-gray mt-1 flex items-center gap-2">
-                                        <span>{QUALITY_ICONS[selectedQuality as QualityLevel]}</span>
-                                        <span>{QUALITY_DESCRIPTIONS[selectedQuality as QualityLevel]}</span>
-                                    </p>
-                                )}
-                            </div>
-
-                            {/* 3. Service disponible */}
-                            {selectedService && (
-                                <div className="space-y-2">
-                                    <Label className="text-sm font-medium text-brand-gray">
-                                        3. Service sélectionné
-                                    </Label>
-                                    <div className="rounded-lg border-2 border-brand-blue/20 bg-brand-blue/5 p-4 space-y-2">
-                                        <div className="flex items-center justify-between">
-                                            <div className="flex items-center gap-2">
-                                                <CheckCircle2 className="h-4 w-4 text-brand-green-dark" />
-                                                <span className="font-medium text-brand-navy">{selectedService.name}</span>
-                                            </div>
-                                            <span className="text-xs px-2 py-1 rounded-full bg-brand-blue/10 text-brand-blue capitalize">
-                                                {selectedService.quality}
-                                            </span>
-                                        </div>
-                                        <div className="grid grid-cols-2 gap-2 text-sm text-brand-gray">
-                                            <span>Min: {selectedService.minOrder}</span>
-                                            <span>Max: {selectedService.maxOrder}</span>
-                                            <span>Unité: {selectedService.unit}</span>
-                                            <span>Prix: {selectedService.sellingPrice} FCFA / {selectedService.unit}</span>
-                                        </div>
-                                        {selectedService.guarantee && selectedService.guarantee !== "no_refill" && (
-                                            <div className="flex items-center gap-1 text-xs text-green-600">
-                                                <ShieldCheck className="h-3 w-3" />
-                                                Garantie: {selectedService.guarantee.replace(/_/g, ' ')}
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-                            )}
-                        </CardContent>
-                    </Card>
+            <section aria-labelledby="service-list">
+              <h2 id="service-list" className="mb-2 text-sm font-semibold text-brand-navy">
+                {searching ? `Résultats (${visible.length})` : `${categories.length > 1 ? 3 : 2}. Le service`}
+              </h2>
+              {services.isLoading ? (
+                <div className="space-y-2">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-20" />)}</div>
+              ) : visible.length === 0 ? (
+                <EmptyState
+                  icon={PackageSearch}
+                  title={searching ? "Aucun service ne correspond" : "Aucun service disponible ici pour le moment"}
+                  description={searching ? "Essayez un autre mot, par exemple « abonnés » ou « vues »." : "Choisissez un autre réseau social."}
+                  action={searching ? <Button size="sm" variant="outline" onClick={() => setSearch("")}>Effacer la recherche</Button> : undefined}
+                />
+              ) : (
+                <div role="radiogroup" aria-label="Services" className="space-y-2">
+                  {visible.map((s) => (
+                    <ServiceOption key={s.id} service={s} selected={s.id === selectedId} showPlatform={searching} onSelect={() => choose(s)} />
+                  ))}
                 </div>
+              )}
+            </section>
+          </div>
 
-                {/* Formulaire de commande */}
-                <div className="lg:sticky lg:top-24 lg:h-fit">
-                    <OrderForm
-                        service={selectedService}
-                        selectedPlatform={selectedPlatform}
-                    />
-                </div>
-            </div>
+          <div ref={formRef} className="scroll-mt-20 lg:sticky lg:top-24">
+            <OrderForm
+              key={selected?.id ?? "none"}
+              service={selected}
+              rules={rules.data}
+              initial={
+                selected && initial?.serviceId === selected.id
+                  ? initial
+                  : selected && lastLink.current?.platform === selected.platform
+                    ? { link: lastLink.current.link, quantity: 0 }
+                    : null
+              }
+              onLinkChange={(l) => selected && (lastLink.current = { platform: selected.platform, link: l })}
+              onReset={() => setSelectedId(null)}
+            />
+          </div>
         </div>
-    );
+      )}
+    </div>
+  );
+}
+
+function normalize(s: string) {
+  return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+}
+
+function Chip({ active, onClick, children, size }: { active: boolean; onClick: () => void; children: React.ReactNode; size?: "sm" }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        "flex shrink-0 items-center gap-2 rounded-full border font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue focus-visible:ring-offset-2",
+        size === "sm" ? "h-9 px-3.5 text-sm" : "h-11 px-4 text-sm",
+        active ? "border-brand-blue bg-brand-blue text-white" : "border-brand-gray-light bg-white text-brand-navy hover:border-brand-blue/50"
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function ServiceOption({ service: s, selected, showPlatform, onSelect }: { service: SmmService; selected: boolean; showPlatform: boolean; onSelect: () => void }) {
+  const guarantee = guaranteeLabel(s.guarantee);
+  const speed = speedLabel(s.speed);
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      className={cn(
+        "flex w-full items-start gap-3 rounded-2xl border bg-white p-4 text-left shadow-card transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue",
+        selected ? "border-brand-blue ring-1 ring-brand-blue" : "border-brand-gray-light/70 hover:border-brand-blue/40"
+      )}
+    >
+      <span
+        className={cn(
+          "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2",
+          selected ? "border-brand-blue bg-brand-blue text-white" : "border-brand-gray-light"
+        )}
+        aria-hidden
+      >
+        {selected && <Check className="h-3 w-3" strokeWidth={3} />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-start justify-between gap-3">
+          <span className="text-sm font-medium leading-snug text-brand-navy">
+            {showPlatform && <PlatformIcon platform={s.platform} className="mr-1.5 inline h-4 w-4 align-[-3px]" />}
+            {s.name}
+          </span>
+          <span className="shrink-0 text-right">
+            <span className="block text-sm font-semibold tabular-nums text-brand-navy">{formatFCFA(s.sellingPrice)}</span>
+            <span className="block text-[11px] text-brand-gray">les 1 000</span>
+          </span>
+        </span>
+        <span className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
+          {s.quality === "high" && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-brand-blue/10 px-2 py-0.5 text-brand-blue">
+              <Sparkles className="h-3 w-3" aria-hidden /> {QUALITY_LABEL.high}
+            </span>
+          )}
+          {guarantee && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-brand-green/10 px-2 py-0.5 text-brand-green-dark">
+              <ShieldCheck className="h-3 w-3" aria-hidden /> {guarantee}
+            </span>
+          )}
+          {speed && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-brand-offwhite px-2 py-0.5 text-brand-gray">
+              <Clock className="h-3 w-3" aria-hidden /> {speed}
+            </span>
+          )}
+          <span className="px-1 text-brand-gray">
+            {formatNumber(s.minOrder)} à {formatNumber(s.maxOrder)}
+          </span>
+        </span>
+      </span>
+    </button>
+  );
 }
 
 // ============================================
-// FORMULAIRE DE COMMANDE
+// FORMULAIRE
 // ============================================
+
 function OrderForm({
-                       service,
-                       selectedPlatform,
-                   }: {
-    service: SmmService | null;
-    selectedPlatform: string;
+  service,
+  rules,
+  initial,
+  onLinkChange,
+  onReset,
+}: {
+  service: SmmService | null;
+  rules?: OrderRules;
+  initial: { link: string; quantity: number } | null;
+  onLinkChange: (link: string) => void;
+  onReset: () => void;
 }) {
-    const [link, setLink] = useState("");
-    const [quantity, setQuantity] = useState<number>(1000);
-    const [reviewing, setReviewing] = useState(false);
-    const queryClient = useQueryClient();
-    const { data: rules } = useQuery({
-        queryKey: ["orders", "rules"],
-        queryFn: () => api.get<OrderRules>("/api/services/rules"),
-        staleTime: 10 * 60_000,
-    });
+  const qc = useQueryClient();
+  const profile = useAuthStore((s) => s.profile);
+  const updateBalance = useAuthStore((s) => s.updateBalance);
 
-    // Any change sends the customer back to the form: the recap must show exactly what will be paid.
-    useEffect(() => setReviewing(false), [service?.id, link, quantity]);
-    const updateBalance = useAuthStore((s) => s.updateBalance);
-    const profile = useAuthStore((s) => s.profile);
+  const minQty = service ? effectiveMin(service, rules) : 0;
+  const maxQty = service?.maxOrder ?? 0;
+  const [link, setLink] = useState(initial?.link ?? "");
+  const [quantity, setQuantity] = useState<number>(() => (service ? defaultQuantity(service, rules, initial?.quantity) : 0));
+  const [linkTouched, setLinkTouched] = useState(!!initial?.link);
+  const [reviewing, setReviewing] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [done, setDone] = useState<OrderResult | null>(null);
 
-    // Same rule as the server: selling price is per 1000 units, rounded up to the franc.
-    const estimatedCost = useMemo(() => {
-        if (!service || !quantity) return 0;
-        return Math.ceil((service.sellingPrice * quantity) / 1000);
-    }, [service, quantity]);
+  // Rules arrive after the form when the page opens: lift the default quantity to the minimum amount.
+  useEffect(() => {
+    if (service && rules && !initial?.quantity) setQuantity((q) => Math.max(q, effectiveMin(service, rules)));
+  }, [rules, service, initial?.quantity]);
+  useEffect(() => {
+    setReviewing(false);
+    setServerError(null);
+  }, [link, quantity]);
 
-    const pricePerUnit = useMemo(() => (service ? service.sellingPrice.toLocaleString("fr-FR") : "0"), [service]);
+  const order = useMutation({
+    mutationFn: () => api.post<OrderResult>("/api/orders", { service: service!.id, link: link.trim(), quantity }),
+    onSuccess: (r) => {
+      updateBalance(r.balance);
+      clearDraft();
+      qc.invalidateQueries({ queryKey: ["orders"] });
+      qc.invalidateQueries({ queryKey: ["transactions"] });
+      qc.invalidateQueries({ queryKey: ["profile"] });
+      setDone(r);
+      toast.success(`Commande ${r.orderNumber} enregistrée`);
+    },
+    onError: (e) => {
+      const msg = e instanceof ApiError && e.status < 500 ? e.message : "La commande n'a pas pu être passée. Votre solde n'a pas été débité. Réessayez dans un instant.";
+      setServerError(msg);
+      setReviewing(false);
+      if (e instanceof ApiError && /solde/i.test(e.message)) qc.invalidateQueries({ queryKey: ["profile"] });
+    },
+  });
 
-    const quality = service?.quality as QualityLevel;
-    const qualityIcon = quality ? QUALITY_ICONS[quality] : null;
-    const qualityLabel = quality ? QUALITY_LABELS[quality] : "Standard";
+  if (done) return <OrderSuccess result={done} onAgain={() => { setDone(null); onReset(); }} />;
 
-    const mutation = useMutation({
-        mutationFn: () => {
-            if (!service) throw new Error("Aucun service sélectionné");
-            return api.post<OrderResult>("/api/orders", {
-                service: service.id,
-                link: link.trim(),
-                quantity,
-            });
-        },
-        onSuccess: (r) => {
-            toast.success(
-                r.status === "queued"
-                    ? `Commande ${r.orderNumber} reçue : elle démarre très bientôt.`
-                    : `Commande ${r.orderNumber} lancée ! 🎉`,
-            );
-            setLink("");
-            setQuantity(service?.minOrder && service.minOrder > 1000 ? service.minOrder : 1000);
-            setReviewing(false);
-            queryClient.invalidateQueries({ queryKey: ["orders"] });
-            updateBalance(r.balance);
-        },
-        onError: (err) => {
-            toast.error(err instanceof ApiError ? err.message : "Impossible de passer la commande.");
-        },
-    });
-
-    if (!service) {
-        return (
-            <Card>
-                <CardContent className="flex flex-col items-center justify-center p-8 text-center">
-                    <PackageSearch className="mb-4 h-12 w-12 text-brand-gray/30" />
-                    <p className="font-medium text-brand-navy">Sélectionnez un service</p>
-                    <p className="text-sm text-brand-gray">
-                        Choisissez une plateforme, une catégorie et une qualité.
-                    </p>
-                </CardContent>
-            </Card>
-        );
-    }
-
-    const invalidQuantity = quantity > 0 && (quantity < service.minOrder || quantity > service.maxOrder);
-    const insufficientBalance = !!profile && estimatedCost > profile.balance;
-    const belowMinimum = !!rules && quantity > 0 && !invalidQuantity && estimatedCost < rules.minOrderXaf;
-    const canReview = !!link.trim() && !!quantity && !invalidQuantity && !insufficientBalance && !belowMinimum;
-
+  if (!service) {
     return (
-        <Card>
-            <CardContent className="space-y-6 pt-6">
-                {/* Service */}
-                <div>
-                    <p className="text-sm font-medium text-brand-gray">Service</p>
-                    <p className="text-base font-semibold text-brand-navy">{service.name}</p>
-                </div>
-
-                {/* Qualité du service */}
-                <div>
-                    <p className="text-sm font-medium text-brand-gray">Qualité du service</p>
-                    <div className="flex items-center gap-2 mt-1">
-                        <span className="text-lg">{qualityIcon}</span>
-                        <span className="font-medium text-brand-navy capitalize">{qualityLabel}</span>
-                    </div>
-                </div>
-
-                {/* Lien */}
-                <div>
-                    <p className="text-sm font-medium text-brand-gray">Lien vers la page</p>
-                    <Input
-                        placeholder={LINK_PLACEHOLDERS[service.platform] ?? "https://…"}
-                        value={link}
-                        onChange={(e) => setLink(e.target.value)}
-                        className="mt-1 bg-white border-2 border-gray-200 focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/20"
-                    />
-                </div>
-
-                {/* Quantité */}
-                <div>
-                    <p className="text-sm font-medium text-brand-gray">Quantité</p>
-                    <div className="flex items-center gap-3 mt-1">
-                        <Input
-                            type="number"
-                            min={service.minOrder}
-                            max={service.maxOrder}
-                            value={quantity || ""}
-                            onChange={(e) => setQuantity(Number(e.target.value) || 0)}
-                            className="flex-1 bg-white border-2 border-gray-200 focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/20 text-center text-lg font-medium"
-                        />
-                        <span className="text-sm font-medium text-brand-gray">{service.unit}</span>
-                    </div>
-                    <p className="text-xs text-brand-gray mt-1">
-                        Minimum {service.minOrder}, maximum {service.maxOrder.toLocaleString("fr-FR")}
-                    </p>
-                    {invalidQuantity && (
-                        <p className="text-xs text-red-600 mt-1 flex items-center gap-1">
-                            <AlertCircle className="h-3 w-3" />
-                            Quantité invalide
-                        </p>
-                    )}
-                    {insufficientBalance && (
-                        <p className="text-xs text-red-600 mt-1 flex items-center gap-1">
-                            <AlertCircle className="h-3 w-3" />
-                            Solde insuffisant : rechargez votre compte
-                        </p>
-                    )}
-                    {belowMinimum && rules && (
-                        <p className="text-xs text-red-600 mt-1 flex items-center gap-1">
-                            <AlertCircle className="h-3 w-3" />
-                            Montant minimum : {rules.minOrderXaf} FCFA. Augmentez la quantité.
-                        </p>
-                    )}
-                </div>
-
-                {/* Prix total */}
-                <div className="border-t border-gray-200 pt-4">
-                    <div className="flex items-end justify-between">
-                        <p className="text-sm font-medium text-brand-gray">Prix total</p>
-                        <div className="text-right">
-                            <p className="text-xl font-bold text-brand-navy">
-                                {estimatedCost.toLocaleString("fr-FR")} FCFA
-                            </p>
-                            <p className="text-xs text-brand-gray">
-                                {pricePerUnit} FCFA les 1 000
-                            </p>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Délai de livraison */}
-                <div className="border-t border-gray-200 pt-4">
-                    <div className="flex justify-between text-sm">
-                        <span className="text-brand-gray">Délai de livraison</span>
-                        <span className="font-medium text-brand-navy">
-                         {(service as any).speed || (service as any).deliveryTime || "18 Heures"}
-                        </span>
-                    </div>
-                    <div className="flex justify-between text-sm mt-1">
-                        <span className="text-brand-gray">Garantie</span>
-                        <span className="font-medium text-green-600">
-                            {guaranteeLabel(service.guarantee)}
-                        </span>
-                    </div>
-                </div>
-
-                {/* Récapitulatif puis confirmation : rien n'est débité avant "Confirmer" */}
-                {reviewing ? (
-                    <div className="space-y-3 rounded-xl border-2 border-brand-blue/30 bg-brand-blue/5 p-4">
-                        <p className="text-sm font-semibold text-brand-navy">Vérifiez votre commande</p>
-                        <dl className="space-y-1.5 text-sm">
-                            <RecapRow label="Service" value={service.name} />
-                            <RecapRow label="Lien" value={link.trim()} mono />
-                            <RecapRow label="Quantité" value={quantity.toLocaleString("fr-FR")} />
-                            <RecapRow label="Total" value={`${estimatedCost.toLocaleString("fr-FR")} FCFA`} strong />
-                            {profile && (
-                                <RecapRow
-                                    label="Solde après"
-                                    value={`${Math.max(0, profile.balance - estimatedCost).toLocaleString("fr-FR")} FCFA`}
-                                />
-                            )}
-                        </dl>
-                        <p className="text-xs text-brand-gray">
-                            Le profil ou la publication doit être public. Une commande sur un mauvais lien ne peut pas être remboursée.
-                        </p>
-                        <div className="grid grid-cols-2 gap-2">
-                            <Button variant="outline" onClick={() => setReviewing(false)} disabled={mutation.isPending}>
-                                Modifier
-                            </Button>
-                            <Button onClick={() => mutation.mutate()} disabled={mutation.isPending}>
-                                {mutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Confirmer et payer"}
-                            </Button>
-                        </div>
-                    </div>
-                ) : (
-                    <Button
-                        className="w-full bg-brand-blue hover:bg-brand-blue-dark text-white font-semibold py-6 text-base"
-                        disabled={!canReview}
-                        onClick={() => setReviewing(true)}
-                    >
-                        Vérifier ma commande
-                    </Button>
-                )}
-
-                {/* Informations importantes */}
-                <div className="rounded-lg bg-amber-50 border border-amber-200 p-3">
-                    <p className="text-xs font-medium text-amber-800">Informations importantes</p>
-                    <ul className="mt-1 space-y-0.5 text-xs text-amber-700/80">
-                        <li>• En cas de mise à jour, votre commande peut prendre plus de temps.</li>
-                        <li>• Vérifiez que votre page/profil est public.</li>
-                        <li>• La qualité est déterminée par le service sélectionné.</li>
-                    </ul>
-                </div>
-
-                {/* Vidéo guide */}
-                <a
-                    href="#"
-                    className="flex items-center justify-center gap-2 text-sm font-medium text-brand-blue hover:underline"
-                >
-                    <PlayCircle className="h-4 w-4" />
-                    Vous ne savez pas comment utiliser ce service ? Regardez notre vidéo guide
-                </a>
-            </CardContent>
-        </Card>
+      <Card className="hidden lg:block">
+        <CardContent className="flex flex-col items-center gap-3 px-6 py-14 text-center">
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-blue/10">
+            <PackageSearch className="h-6 w-6 text-brand-blue" aria-hidden />
+          </span>
+          <p className="font-semibold text-brand-navy">Choisissez un service</p>
+          <p className="text-sm text-brand-gray">Le prix, le lien à fournir et le délai s&apos;afficheront ici.</p>
+        </CardContent>
+      </Card>
     );
+  }
+
+  const help = linkHelp(service.platform, service.category);
+  const linkError = checkLink(link, service.platform);
+  const showLinkError = linkTouched && !!linkError;
+  const price = orderPrice(service, quantity);
+  const qtyError =
+    !quantity ? "Indiquez une quantité" :
+    quantity < minQty ? `Minimum ${formatNumber(minQty)}${minQty > service.minOrder && rules ? ` (commande minimum ${formatFCFA(rules.minOrderXaf)})` : ""}` :
+    quantity > maxQty ? `Maximum ${formatNumber(maxQty)}` : null;
+  const balance = profile?.balance ?? 0;
+  const missing = Math.max(0, price - balance);
+  const canReview = !linkError && !qtyError && missing === 0;
+  const presets = QUANTITY_PRESETS.filter((p) => p >= minQty && p <= maxQty).slice(0, 5);
+  const step = quantity >= 10000 ? 1000 : quantity >= 1000 ? 100 : 10;
+
+
+  return (
+    <Card>
+      <CardContent className="space-y-5 p-5 sm:p-6">
+        <div className="flex items-start gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-offwhite">
+            <PlatformIcon platform={service.platform} className="h-5 w-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs text-brand-gray">{platformLabel(service.platform)} · {categoryLabel(service.category, service.platform)}</p>
+            <p className="font-semibold leading-snug text-brand-navy">{service.name}</p>
+          </div>
+          <button type="button" onClick={onReset} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-brand-gray hover:bg-brand-offwhite hover:text-brand-navy lg:hidden" aria-label="Changer de service">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="order-link">{service.category === "followers" ? "Lien de votre profil" : "Lien de la publication"}</Label>
+          <Input
+            id="order-link"
+            type="url"
+            inputMode="url"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder={help.placeholder}
+            value={link}
+            onChange={(e) => {
+              setLink(e.target.value);
+              onLinkChange(e.target.value);
+              // A pasted full link is checked right away; a link being typed only when leaving the field.
+              if (/^https?:\/\/[^/\s]+\.[a-z]{2,}\/\S+/i.test(e.target.value.trim())) setLinkTouched(true);
+            }}
+            onBlur={() => setLinkTouched(true)}
+            aria-invalid={showLinkError}
+            aria-describedby="order-link-help"
+            className={showLinkError ? "border-red-300 focus-visible:ring-red-500" : undefined}
+          />
+          <p id="order-link-help" className={cn("flex items-start gap-1.5 text-xs", showLinkError ? "text-red-600" : "text-brand-gray")} role={showLinkError ? "alert" : undefined}>
+            {showLinkError ? <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden /> : <Info className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />}
+            {showLinkError ? linkError : help.hint}
+          </p>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="order-qty">Quantité</Label>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0" aria-label="Diminuer" onClick={() => setQuantity((q) => Math.max(minQty, q - step))} disabled={quantity <= minQty}>
+              <Minus className="h-4 w-4" />
+            </Button>
+            <Input
+              id="order-qty"
+              type="number"
+              inputMode="numeric"
+              min={minQty}
+              max={maxQty}
+              value={quantity || ""}
+              onChange={(e) => setQuantity(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
+              aria-invalid={!!qtyError}
+              aria-describedby="order-qty-help"
+              className="text-center text-base font-semibold tabular-nums"
+            />
+            <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0" aria-label="Augmenter" onClick={() => setQuantity((q) => Math.min(maxQty, Math.max(minQty, q + step)))} disabled={quantity >= maxQty}>
+              <Plus className="h-4 w-4" />
+            </Button>
+          </div>
+          {presets.length > 1 && (
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {presets.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setQuantity(p)}
+                  className={cn(
+                    "rounded-lg border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors",
+                    quantity === p ? "border-brand-blue bg-brand-blue/10 text-brand-blue" : "border-brand-gray-light text-brand-gray hover:text-brand-navy"
+                  )}
+                >
+                  {formatNumber(p)}
+                </button>
+              ))}
+            </div>
+          )}
+          <p id="order-qty-help" className={cn("text-xs", qtyError && quantity ? "text-red-600" : "text-brand-gray")}>
+            {qtyError && quantity ? qtyError : `De ${formatNumber(minQty)} à ${formatNumber(maxQty)}`}
+          </p>
+        </div>
+
+        <div className="space-y-2 rounded-xl bg-brand-offwhite p-4">
+          <div className="flex items-end justify-between gap-3">
+            <span className="text-sm text-brand-gray">Total à payer</span>
+            <span className="text-2xl font-semibold tabular-nums text-brand-navy" aria-live="polite">{formatFCFA(qtyError ? 0 : price)}</span>
+          </div>
+          <div className="flex justify-between text-xs text-brand-gray">
+            <span>{formatFCFA(service.sellingPrice)} les 1 000</span>
+            <span>
+              Solde : <span className="font-medium text-brand-navy">{formatFCFA(balance)}</span>
+            </span>
+          </div>
+          {(guaranteeLabel(service.guarantee) || speedLabel(service.speed)) && (
+            <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-brand-gray-light pt-2 text-xs text-brand-gray">
+              {speedLabel(service.speed) && <span className="flex items-center gap-1"><Clock className="h-3.5 w-3.5" aria-hidden />{speedLabel(service.speed)}</span>}
+              {guaranteeLabel(service.guarantee) && <span className="flex items-center gap-1 text-brand-green-dark"><ShieldCheck className="h-3.5 w-3.5" aria-hidden />{guaranteeLabel(service.guarantee)}</span>}
+            </div>
+          )}
+        </div>
+
+        {!qtyError && missing > 0 && (
+          <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4" role="status">
+            <p className="text-sm text-amber-900">
+              Il vous manque <strong className="tabular-nums">{formatFCFA(missing)}</strong> pour cette commande. Rechargez votre solde,
+              votre commande sera gardée.
+            </p>
+            <Button asChild className="w-full">
+              <Link
+                href={`/wallet?amount=${Math.ceil(missing / 100) * 100}`}
+                onClick={() => saveDraft({ serviceId: service.id, link: link.trim(), quantity })}
+              >
+                <Wallet className="h-4 w-4" /> Recharger mon solde
+              </Link>
+            </Button>
+          </div>
+        )}
+
+        {serverError && (
+          <div className="flex gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            <span>{serverError}</span>
+          </div>
+        )}
+
+        {reviewing ? (
+          <div className="space-y-3 rounded-xl border-2 border-brand-blue/30 bg-brand-blue/5 p-4">
+            <p className="text-sm font-semibold text-brand-navy">Vérifiez avant de payer</p>
+            <dl className="space-y-1.5 text-sm">
+              <RecapRow label="Service" value={service.name} />
+              <RecapRow label="Lien" value={link.trim()} mono />
+              <RecapRow label="Quantité" value={formatNumber(quantity)} />
+              <RecapRow label="À payer" value={formatFCFA(price)} strong />
+              <RecapRow label="Solde après" value={formatFCFA(balance - price)} />
+            </dl>
+            <p className="text-xs text-brand-gray">
+              Le compte doit rester public pendant la livraison. Une commande passée sur un mauvais lien ne peut pas être remboursée.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="outline" onClick={() => setReviewing(false)} disabled={order.isPending}>
+                Modifier
+              </Button>
+              <Button onClick={() => order.mutate()} disabled={order.isPending}>
+                {order.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                {order.isPending ? "Envoi…" : `Payer ${formatFCFA(price)}`}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button
+            size="lg"
+            className="w-full"
+            disabled={missing > 0 && !qtyError}
+            onClick={() => {
+              setLinkTouched(true);
+              if (canReview) setReviewing(true);
+              else if (linkError) document.getElementById("order-link")?.focus();
+              else if (qtyError) document.getElementById("order-qty")?.focus();
+            }}
+          >
+            Continuer <ArrowRight className="h-4 w-4" />
+          </Button>
+        )}
+      </CardContent>
+    </Card>
+  );
 }
 
-const LINK_PLACEHOLDERS: Record<string, string> = {
-    instagram: "https://www.instagram.com/p/… ou /votre_compte",
-    tiktok: "https://www.tiktok.com/@compte/video/…",
-    facebook: "https://www.facebook.com/votre.page",
-    youtube: "https://www.youtube.com/watch?v=…",
-    telegram: "https://t.me/votre_canal",
-    twitter: "https://x.com/compte/status/…",
-};
+function OrderSuccess({ result, onAgain }: { result: OrderResult; onAgain: () => void }) {
+  return (
+    <Card className="border-brand-green/40">
+      <CardContent className="flex flex-col items-center gap-3 px-6 py-10 text-center" role="status">
+        <span className="flex h-14 w-14 items-center justify-center rounded-full bg-brand-green/15">
+          <CheckCircle2 className="h-8 w-8 text-brand-green-dark" aria-hidden />
+        </span>
+        <p className="text-lg font-semibold text-brand-navy">Commande enregistrée</p>
+        <p className="text-sm text-brand-gray">
+          {result.status === "queued"
+            ? "Votre commande est payée et part chez notre partenaire dans quelques minutes."
+            : "Votre commande est lancée. La livraison démarre généralement dans les minutes qui suivent."}
+        </p>
+        <dl className="mt-1 w-full space-y-1.5 rounded-xl bg-brand-offwhite p-4 text-left text-sm">
+          <RecapRow label="N° de commande" value={result.orderNumber} mono />
+          <RecapRow label="Service" value={result.serviceName} />
+          <RecapRow label="Quantité" value={formatNumber(result.quantity)} />
+          <RecapRow label="Payé" value={formatFCFA(result.charge)} strong />
+          <RecapRow label="Nouveau solde" value={formatFCFA(result.balance)} />
+        </dl>
+        <div className="mt-2 grid w-full gap-2 sm:grid-cols-2">
+          <Button asChild>
+            <Link href={`/orders?order=${result.id}`}>Suivre ma commande</Link>
+          </Button>
+          <Button variant="outline" onClick={onAgain}>
+            Autre commande
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
 
-function guaranteeLabel(g?: string | null) {
-    if (!g || g === "no_refill") return "Sans garantie";
-    if (g.startsWith("lifetime")) return "Garantie à vie";
-    const days = g.match(/^(\d+)_days/);
-    return days ? `Garantie ${days[1]} jours` : g.replace(/_/g, " ");
+/** Smallest quantity accepted: the service minimum, or what reaches the minimum order amount. */
+function effectiveMin(s: SmmService, rules?: OrderRules) {
+  const byAmount = rules?.minOrderXaf && s.sellingPrice > 0 ? Math.ceil((rules.minOrderXaf * 1000) / s.sellingPrice) : 0;
+  return Math.min(s.maxOrder, Math.max(s.minOrder, byAmount));
+}
+
+function defaultQuantity(s: SmmService, rules?: OrderRules, wanted?: number) {
+  const min = effectiveMin(s, rules);
+  if (wanted && wanted >= min && wanted <= s.maxOrder) return wanted;
+  return Math.min(s.maxOrder, Math.max(min, 1000));
 }
 
 function RecapRow({ label, value, strong, mono }: { label: string; value: string; strong?: boolean; mono?: boolean }) {
-    return (
-        <div className="flex justify-between gap-4">
-            <dt className="shrink-0 text-brand-gray">{label}</dt>
-            <dd className={`min-w-0 break-all text-right text-brand-navy ${strong ? "font-bold" : ""} ${mono ? "font-mono text-xs" : ""}`}>
-                {value}
-            </dd>
-        </div>
-    );
+  return (
+    <div className="flex justify-between gap-4">
+      <dt className="shrink-0 text-brand-gray">{label}</dt>
+      <dd className={cn("min-w-0 break-all text-right text-brand-navy", strong && "font-semibold", mono && "font-mono text-xs leading-5")}>{value}</dd>
+    </div>
+  );
 }
