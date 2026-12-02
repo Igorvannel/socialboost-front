@@ -35,14 +35,31 @@ export interface UserProfile {
   id: number;
   username: string;
   email: string;
-  fullName?: string;
+  fullName?: string | null;
+  phoneNumber?: string | null;
   balance: number;
   roles: string[];
+  createdAt?: string | null;
+}
+
+/** GET /api/users (admin): the account as stored, roles as { id, name } objects. */
+export interface AdminUser {
+  id: number;
+  username: string;
+  email: string;
+  fullName: string | null;
+  phoneNumber: string | null;
+  balance: number | string | null;
+  roles: (string | { id?: number; name: string })[];
+  createdAt: string | null;
+  lastLogin: string | null;
+  enabled: boolean;
 }
 
 export interface SmmService {
   id: string;
   name: string;
+  description?: string | null;
   platform: Platform;
   category: ServiceCategory;
   quality: "standard" | "high" | "low";
@@ -69,6 +86,7 @@ export interface OrderHistoryItem {
   startCount?: number | null;
   remains?: number | null;
   createdAt: string;
+  updatedAt?: string | null;
 }
 
 export interface OrderResult {
@@ -210,19 +228,16 @@ export interface RelaunchResult {
   message: string;
 }
 
-export type TransactionType =
-    | "deposit"
-    | "order_payment"
-    | "admin_adjustment"
-    | "withdrawal"
-    | "refund"
-    | "fee";
+export type TransactionType = "deposit" | "order_payment" | "admin_adjustment" | "refund";
 
+/** GET /api/transactions/me: amount is always positive, the type gives the direction (admin adjustments are signed). */
 export interface Transaction {
   id: number;
   type: TransactionType;
   amount: number;
-  description: string;
+  balanceAfter: number | null;
+  description: string | null;
+  orderNumber: string | null;
   createdAt: string;
 }
 
