@@ -170,6 +170,59 @@ export interface ProviderOffer {
   dripfeed: boolean;
 }
 
+export interface SourceOption {
+  provider: string;
+  providerName: string;
+  providerEnabled: boolean;
+  providerServiceId: number;
+  offerName: string;
+  offerCategory: string | null;
+  rateUsd: number;
+  cost: number;
+  sellingPrice: number;
+  marginPercent: number | null;
+  suggestedPrice: number;
+  minQty: number | null;
+  maxQty: number | null;
+  refillApi: boolean;
+  score: number;
+  matchReason: string | null;
+}
+
+export interface ProviderMigrationLine {
+  serviceId: string;
+  serviceName: string;
+  platform: Platform;
+  category: ServiceCategory;
+  quality: "standard" | "high" | "low";
+  enabled: boolean;
+  currentProvider: string;
+  currentServiceId: number | null;
+  currentCost: number | null;
+  targetProvider: string;
+  targetServiceId: number | null;
+  targetOfferName: string | null;
+  targetOfferCategory: string | null;
+  targetRateUsd: number | null;
+  targetCost: number | null;
+  sellingPrice: number;
+  marginPercent: number | null;
+  suggestedPrice: number | null;
+  minQty: number | null;
+  maxQty: number | null;
+  refillApi: boolean;
+  score: number;
+  matchReason: string | null;
+  warning: string | null;
+  alreadyOnTarget: boolean;
+}
+
+export interface MigrationResult {
+  serviceId: string;
+  ok: boolean;
+  message: string;
+}
+
 export interface Page<T> {
   content: T[];
   totalElements: number;

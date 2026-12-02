@@ -194,7 +194,7 @@ export function OrderDetailDialog({
           open={confirmCancel}
           onOpenChange={setConfirmCancel}
           title="Annuler cette commande ?"
-          description={`Elle n'est pas encore partie chez notre partenaire. ${formatFCFA(o.cost - (o.refundedAmount ?? 0))} seront remboursés tout de suite sur votre solde.`}
+          description={`Elle n'a pas encore été lancée. ${formatFCFA(o.cost - (o.refundedAmount ?? 0))} seront remboursés tout de suite sur votre solde.`}
           confirmLabel="Oui, annuler"
           destructive
           pending={cancel.isPending}

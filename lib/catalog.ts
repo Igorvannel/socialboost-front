@@ -132,7 +132,7 @@ export function checkLink(raw: string, platform: Platform): string | null {
 }
 
 export const STATUS_INFO: Record<OrderStatus, { label: string; help: string; open: boolean }> = {
-  queued: { label: "En préparation", help: "Votre commande est payée et part chez notre partenaire dans quelques minutes.", open: true },
+  queued: { label: "En préparation", help: "Votre commande est payée et sera lancée dans quelques minutes.", open: true },
   pending: { label: "En attente", help: "Votre commande est reçue, la livraison va démarrer.", open: true },
   in_progress: { label: "En cours", help: "La livraison est en cours.", open: true },
   completed: { label: "Terminée", help: "Votre commande a été livrée.", open: false },

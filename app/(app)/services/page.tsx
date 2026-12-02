@@ -577,7 +577,7 @@ function OrderSuccess({ result, onAgain }: { result: OrderResult; onAgain: () =>
         <p className="text-lg font-semibold text-brand-navy">Commande enregistrée</p>
         <p className="text-sm text-brand-gray">
           {result.status === "queued"
-            ? "Votre commande est payée et part chez notre partenaire dans quelques minutes."
+            ? "Votre commande est payée et sera lancée dans quelques minutes."
             : "Votre commande est lancée. La livraison démarre généralement dans les minutes qui suivent."}
         </p>
         <dl className="mt-1 w-full space-y-1.5 rounded-xl bg-brand-offwhite p-4 text-left text-sm">
