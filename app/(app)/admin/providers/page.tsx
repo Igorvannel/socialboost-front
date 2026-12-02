@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { RowSkeleton } from "@/components/loading-skeleton";
+import { PageHeader } from "@/components/page-header";
 import { api, ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/utils";
 import type { Page, Provider, ProviderOffer } from "@/lib/types";
@@ -26,17 +27,15 @@ export default function AdminProvidersPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <h1 className="text-2xl font-semibold text-brand-navy">Fournisseurs</h1>
-          <p className="text-sm text-brand-gray">
-            Panneaux SMM qui livrent vos commandes. Les clés API sont chiffrées et ne sont jamais réaffichées.
-          </p>
-        </div>
-        <Button onClick={() => setAdding((v) => !v)} variant={adding ? "outline" : "default"}>
-          <Plus className="h-4 w-4" /> Ajouter un fournisseur
-        </Button>
-      </div>
+      <PageHeader
+        title="Fournisseurs"
+        description="Panneaux SMM qui livrent vos commandes. Les clés API sont chiffrées et ne sont jamais réaffichées."
+        action={
+          <Button onClick={() => setAdding((v) => !v)} variant={adding ? "outline" : "default"}>
+            <Plus className="h-4 w-4" /> Ajouter un fournisseur
+          </Button>
+        }
+      />
 
       {adding && <ProviderForm onDone={() => { setAdding(false); refresh(); }} />}
 
@@ -86,7 +85,7 @@ function ProviderCard({ provider: p, onChange }: { provider: Provider; onChange:
             </div>
             <p className="text-xs text-brand-gray">{p.code} · {p.apiUrl} · priorité {p.priority}</p>
           </div>
-          <Button size="sm" variant="ghost" onClick={() => update.mutate({ enabled: !p.enabled })} title={p.enabled ? "Désactiver" : "Activer"}>
+          <Button size="sm" variant="ghost" onClick={() => update.mutate({ enabled: !p.enabled })} title={p.enabled ? "Désactiver" : "Activer"} aria-label={p.enabled ? `Désactiver ${p.name}` : `Activer ${p.name}`}>
             <Power className="h-4 w-4" />
           </Button>
         </div>
@@ -108,7 +107,7 @@ function ProviderCard({ provider: p, onChange }: { provider: Provider; onChange:
 
         {editingKey ? (
           <div className="flex gap-2">
-            <Input type="password" autoComplete="off" placeholder="Nouvelle clé API" value={key} onChange={(e) => setKey(e.target.value)} />
+            <Input aria-label="Nouvelle clé API" type="password" autoComplete="off" placeholder="Nouvelle clé API" value={key} onChange={(e) => setKey(e.target.value)} />
             <Button disabled={!key.trim() || update.isPending} onClick={() => update.mutate({ apiKey: key.trim() })}>Enregistrer</Button>
             <Button variant="outline" onClick={() => { setEditingKey(false); setKey(""); }}>Annuler</Button>
           </div>
@@ -151,11 +150,11 @@ function ProviderForm({ onDone }: { onDone: () => void }) {
   return (
     <Card>
       <CardContent className="grid gap-3 pt-6 sm:grid-cols-2">
-        <Input placeholder="Code (ex : morethanpanel)" value={form.code} onChange={set("code")} />
-        <Input placeholder="Nom affiché" value={form.name} onChange={set("name")} />
-        <Input placeholder="URL API (https://…/api/v2)" value={form.apiUrl} onChange={set("apiUrl")} />
-        <Input type="password" autoComplete="off" placeholder="Clé API" value={form.apiKey} onChange={set("apiKey")} />
-        <Input type="number" placeholder="Priorité (petit = préféré)" value={form.priority} onChange={set("priority")} />
+        <Input aria-label="Code" placeholder="Code (ex : morethanpanel)" value={form.code} onChange={set("code")} />
+        <Input aria-label="Nom affiché" placeholder="Nom affiché" value={form.name} onChange={set("name")} />
+        <Input aria-label="URL de l'API" placeholder="URL API (https://…/api/v2)" value={form.apiUrl} onChange={set("apiUrl")} />
+        <Input aria-label="Clé API" type="password" autoComplete="off" placeholder="Clé API" value={form.apiKey} onChange={set("apiKey")} />
+        <Input aria-label="Priorité (petit = préféré)" type="number" placeholder="Priorité (petit = préféré)" value={form.priority} onChange={set("priority")} />
         <Button onClick={() => create.mutate()} disabled={create.isPending || !form.code || !form.name || !form.apiKey}>
           {create.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Ajouter"}
         </Button>
@@ -185,8 +184,8 @@ function OfferSearch({ providers }: { providers: Provider[] }) {
           </p>
         </div>
         <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); setTerm(q.trim()); }}>
-          <Input placeholder="Rechercher un produit" value={q} onChange={(e) => setQ(e.target.value)} />
-          <select className="h-11 rounded-xl border border-brand-gray-light bg-white px-3 text-sm" value={provider} onChange={(e) => setProvider(e.target.value)}>
+          <Input aria-label="Rechercher une offre" placeholder="Rechercher un produit" value={q} onChange={(e) => setQ(e.target.value)} />
+          <select aria-label="Fournisseur" className="h-11 rounded-xl border border-brand-gray-light bg-white px-3 text-sm" value={provider} onChange={(e) => setProvider(e.target.value)}>
             <option value="">Tous les fournisseurs</option>
             {providers.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
           </select>

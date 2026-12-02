@@ -4,9 +4,9 @@ import { QueryProvider } from "@/providers/query-provider";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "SocialBoost — Boost Your Reach. Grow Your Influence.",
+  title: "SocialBoost — Abonnés, likes et vues payés en Mobile Money",
   description:
-    "SocialBoost aide créateurs, entreprises et agences à développer leur audience sur Instagram, TikTok, YouTube, Facebook et Telegram.",
+    "Abonnés, likes et vues pour Instagram, TikTok, Facebook, YouTube, Telegram et X. Rechargez en FCFA avec MTN ou Orange Money et suivez chaque commande en direct.",
   icons: { icon: "/favicon.svg" },
 };
 
@@ -28,7 +28,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <QueryProvider>
           {children}
-          <Toaster position="top-right" richColors />
+          <Toaster position="top-center" richColors closeButton />
         </QueryProvider>
       </body>
     </html>

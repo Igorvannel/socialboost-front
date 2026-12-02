@@ -3,74 +3,99 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { AlertCircle, Check, Loader2, Lock, Smartphone } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { PaymentLogo } from "@/components/payment-logo";
 import { api, ApiError } from "@/lib/api";
+import { readQueryParam } from "@/lib/auth-redirect";
 import type { DepositView, PaymentOptions } from "@/lib/types";
-import { Check, Loader2, Lock } from "lucide-react";
+import { cn, formatFCFA, formatNumber } from "@/lib/utils";
 
-const PRESETS = [2000, 5000, 10000, 25000, 50000];
+const PRESETS = [1000, 2000, 5000, 10000, 25000, 50000];
 const HINTS: Record<string, string> = {
-  COLLECT_MTN: "Validez sur votre téléphone avec votre code MoMo",
-  COLLECT_ORANGE: "Validez sur votre téléphone avec votre code Orange Money",
-  SMARTPAY: "Connectez-vous à votre compte SmartPay",
+  COLLECT_MTN: "Vous validez avec votre code MoMo",
+  COLLECT_ORANGE: "Vous validez avec votre code Orange Money",
+  SMARTPAY: "Avec votre compte SmartPay",
 };
 
 /** Wallet top-up: one method chosen here (the SmartPay page then shows only that one), amount, recap, payment page. */
-export function TopUpCard() {
-  const { data: options, isLoading } = useQuery({
+export function TopUpCard({ className }: { className?: string }) {
+  const options = useQuery({
     queryKey: ["payments", "options"],
     queryFn: () => api.get<PaymentOptions>("/api/payments/options"),
     staleTime: 5 * 60_000,
   });
   const [method, setMethod] = useState<string>("");
   const [amount, setAmount] = useState<number>(5000);
+  const [touched, setTouched] = useState(false);
   const [reviewing, setReviewing] = useState(false);
 
+  const min = options.data?.minAmountXaf ?? 500;
+  const max = options.data?.maxAmountXaf ?? 500000;
+
+  // ?amount= comes from the order page ("il vous manque X") and is lifted to the minimum top-up.
   useEffect(() => {
-    if (options?.methods.length && !method) setMethod(options.methods[0].code);
-  }, [options, method]);
+    const wanted = Number(readQueryParam("amount"));
+    if (wanted > 0) setAmount(Math.ceil(wanted));
+  }, []);
+  useEffect(() => {
+    if (options.data) setAmount((a) => Math.min(max, Math.max(min, a)));
+  }, [options.data, min, max]);
+  useEffect(() => {
+    if (options.data?.methods.length && !method) setMethod(options.data.methods[0].code);
+  }, [options.data, method]);
   useEffect(() => setReviewing(false), [method, amount]);
 
   const pay = useMutation({
     mutationFn: () => api.post<DepositView>("/api/payments/deposits", { amount, method }),
     onSuccess: (d) => {
       if (d.checkoutUrl) window.location.href = d.checkoutUrl;
-      else toast.error("Lien de paiement indisponible, réessayez.");
+      else toast.error("Le lien de paiement n'a pas pu être créé. Réessayez.");
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Recharge impossible pour le moment."),
+    onError: (e) => toast.error(e instanceof ApiError && e.status < 500 ? e.message : "Recharge impossible pour le moment. Réessayez dans un instant."),
   });
 
-  const min = options?.minAmountXaf ?? 500;
-  const max = options?.maxAmountXaf ?? 500000;
-  const invalid = !amount || amount < min || amount > max;
-  const chosen = options?.methods.find((m) => m.code === method);
+  const error = !amount ? "Indiquez un montant" : amount < min ? `Minimum ${formatFCFA(min)}` : amount > max ? `Maximum ${formatFCFA(max)}` : null;
+  const chosen = options.data?.methods.find((m) => m.code === method);
 
   return (
-    <Card className="lg:col-span-2">
+    <Card className={className}>
       <CardHeader>
-        <CardTitle>Recharger le solde</CardTitle>
+        <CardTitle>Recharger mon solde</CardTitle>
       </CardHeader>
       <CardContent className="space-y-5 pt-4">
-        {isLoading ? (
-          <div className="h-32 animate-pulse rounded-xl bg-brand-gray-light/30" />
-        ) : !options?.enabled ? (
-          <p className="rounded-xl bg-brand-offwhite p-4 text-sm text-brand-gray">
-            La recharge en ligne (MTN MoMo, Orange Money, SmartPay) est momentanément indisponible. Réessayez un peu plus tard.
+        {options.isLoading ? (
+          <div className="space-y-3">
+            <Skeleton className="h-16" />
+            <Skeleton className="h-10" />
+          </div>
+        ) : options.isError || !options.data?.enabled ? (
+          <p className="flex gap-2 rounded-xl bg-brand-offwhite p-4 text-sm text-brand-navy">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-brand-gray" aria-hidden />
+            La recharge en ligne est momentanément indisponible. Réessayez un peu plus tard.
           </p>
         ) : (
           <>
-            <div>
-              <p className="mb-2 text-sm font-medium text-brand-navy">1. Moyen de paiement</p>
+            <fieldset className="min-w-0">
+              <legend className="mb-2 text-sm font-medium text-brand-navy">Moyen de paiement</legend>
               <div className="grid gap-2 sm:grid-cols-3">
-                {options.methods.map((m) => (
-                  <button key={m.code} type="button" onClick={() => setMethod(m.code)} aria-pressed={method === m.code}
-                    className={`relative flex items-center gap-3 rounded-xl border-2 p-3 text-left transition-colors ${
-                      method === m.code ? "border-brand-blue bg-brand-blue/5" : "border-brand-gray-light hover:border-brand-gray"}`}>
+                {options.data.methods.map((m) => (
+                  <button
+                    key={m.code}
+                    type="button"
+                    onClick={() => setMethod(m.code)}
+                    aria-pressed={method === m.code}
+                    className={cn(
+                      "relative flex items-center gap-3 rounded-xl border-2 p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue",
+                      method === m.code ? "border-brand-blue bg-brand-blue/5" : "border-brand-gray-light hover:border-brand-gray"
+                    )}
+                  >
                     <PaymentLogo code={m.code} />
-                    <span className="min-w-0">
+                    <span className="min-w-0 pr-4">
                       <span className="block text-sm font-semibold text-brand-navy">{m.label}</span>
                       <span className="block text-xs text-brand-gray">{HINTS[m.code]}</span>
                     </span>
@@ -78,22 +103,46 @@ export function TopUpCard() {
                   </button>
                 ))}
               </div>
-            </div>
+            </fieldset>
 
             <div>
-              <p className="mb-2 text-sm font-medium text-brand-navy">2. Montant</p>
-              <div className="flex flex-wrap gap-2">
+              <Label htmlFor="topup-amount" className="mb-2 block">Montant</Label>
+              <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">
                 {PRESETS.filter((p) => p >= min && p <= max).map((p) => (
-                  <button key={p} type="button" onClick={() => setAmount(p)}
-                    className={`rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
-                      amount === p ? "border-brand-blue bg-brand-blue/10 text-brand-blue" : "border-brand-gray-light text-brand-gray hover:text-brand-navy"}`}>
-                    {p.toLocaleString("fr-FR")} FCFA
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setAmount(p)}
+                    aria-pressed={amount === p}
+                    className={cn(
+                      "rounded-xl border px-3 py-2 text-sm font-medium tabular-nums transition-colors",
+                      amount === p ? "border-brand-blue bg-brand-blue/10 text-brand-blue" : "border-brand-gray-light text-brand-navy hover:border-brand-blue/50"
+                    )}
+                  >
+                    {formatNumber(p)}
                   </button>
                 ))}
               </div>
-              <Input type="number" inputMode="numeric" min={min} max={max} step={100} className="mt-3 max-w-xs" aria-label="Autre montant en FCFA"
-                value={amount || ""} onChange={(e) => setAmount(Number(e.target.value) || 0)} />
-              <p className="mt-1 text-xs text-brand-gray">De {min.toLocaleString("fr-FR")} à {max.toLocaleString("fr-FR")} FCFA, sans frais.</p>
+              <div className="relative mt-3 sm:max-w-xs">
+                <Input
+                  id="topup-amount"
+                  type="number"
+                  inputMode="numeric"
+                  min={min}
+                  max={max}
+                  step={100}
+                  value={amount || ""}
+                  onChange={(e) => setAmount(Math.floor(Number(e.target.value) || 0))}
+                  onBlur={() => setTouched(true)}
+                  aria-invalid={touched && !!error}
+                  aria-describedby="topup-help"
+                  className="pr-16 text-base font-semibold tabular-nums"
+                />
+                <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-sm text-brand-gray">FCFA</span>
+              </div>
+              <p id="topup-help" className={cn("mt-1.5 text-xs", touched && error ? "text-red-600" : "text-brand-gray")}>
+                {touched && error ? error : `De ${formatFCFA(min)} à ${formatFCFA(max)}, sans frais.`}
+              </p>
             </div>
 
             {reviewing && chosen ? (
@@ -101,22 +150,38 @@ export function TopUpCard() {
                 <p className="text-sm font-semibold text-brand-navy">Vérifiez votre recharge</p>
                 <dl className="space-y-1.5 text-sm">
                   <Row label="Moyen" value={chosen.label} />
-                  <Row label="Vous payez" value={`${amount.toLocaleString("fr-FR")} FCFA`} />
+                  <Row label="Vous payez" value={formatFCFA(amount)} />
                   <Row label="Frais" value="Aucun" />
-                  <Row label="Crédité sur votre solde" value={`${amount.toLocaleString("fr-FR")} FCFA`} strong />
+                  <Row label="Ajouté à votre solde" value={formatFCFA(amount)} strong />
                 </dl>
-                <p className="flex items-center gap-1.5 text-xs text-brand-gray">
-                  <Lock className="h-3.5 w-3.5" aria-hidden /> Vous allez sur la page de paiement sécurisée SmartPay. {HINTS[chosen.code]}.
+                <p className="flex items-start gap-1.5 text-xs text-brand-gray">
+                  <Lock className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+                  Vous allez sur la page de paiement sécurisée SmartPay. {HINTS[chosen.code]}, puis vous revenez ici automatiquement.
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   <Button variant="outline" onClick={() => setReviewing(false)} disabled={pay.isPending}>Modifier</Button>
                   <Button onClick={() => pay.mutate()} disabled={pay.isPending}>
-                    {pay.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : `Payer ${amount.toLocaleString("fr-FR")} FCFA`}
+                    {pay.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                    Payer {formatNumber(amount)} F
                   </Button>
                 </div>
               </div>
             ) : (
-              <Button onClick={() => setReviewing(true)} disabled={invalid || !method}>Continuer</Button>
+              <div className="space-y-2">
+                <Button
+                  size="lg"
+                  className="w-full sm:w-auto"
+                  onClick={() => {
+                    setTouched(true);
+                    if (!error && method) setReviewing(true);
+                  }}
+                >
+                  Continuer
+                </Button>
+                <p className="flex items-center gap-1.5 text-xs text-brand-gray">
+                  <Smartphone className="h-3.5 w-3.5" aria-hidden /> Gardez votre téléphone à portée de main pour valider le paiement.
+                </p>
+              </div>
             )}
           </>
         )}
@@ -129,7 +194,7 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
   return (
     <div className="flex justify-between gap-4">
       <dt className="text-brand-gray">{label}</dt>
-      <dd className={`text-right text-brand-navy ${strong ? "font-bold" : ""}`}>{value}</dd>
+      <dd className={cn("text-right text-brand-navy", strong && "font-semibold")}>{value}</dd>
     </div>
   );
 }

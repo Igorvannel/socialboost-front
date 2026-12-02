@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { PaymentLogo } from "@/components/payment-logo";
 import { api, ApiError } from "@/lib/api";
-import { formatDate } from "@/lib/utils";
+import { formatDate, formatFCFA } from "@/lib/utils";
 import type { AdminDeposit, PaymentSettingsView } from "@/lib/types";
 import { Copy, Loader2, PlugZap, RefreshCw, Save } from "lucide-react";
 
@@ -61,8 +61,8 @@ export default function AdminPaymentsPage() {
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-2xl font-semibold text-brand-navy">Paiements</h1>
-          <p className="text-sm text-brand-gray">Recharge du solde des clients par SmartPay Checkout (MTN MoMo, Orange Money, compte SmartPay).</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-brand-navy">Paiements</h1>
+          <p className="mt-1 text-sm text-brand-gray">Recharge du solde des clients par SmartPay Checkout (MTN MoMo, Orange Money, compte SmartPay).</p>
         </div>
         {s && (
           <div className="flex items-center gap-2">
@@ -130,13 +130,13 @@ export default function AdminPaymentsPage() {
         <CardContent className="p-0">
           <p className="px-5 pt-5 font-semibold text-brand-navy">Dernières recharges</p>
           <div className="mt-3 divide-y divide-brand-gray-light/60">
-            {(deposits ?? []).length === 0 && <p className="px-5 pb-5 text-sm text-brand-gray">Aucune recharge pour le moment.</p>}
+            {deposits && deposits.length === 0 && <p className="px-5 pb-5 text-sm text-brand-gray">Aucune recharge pour le moment.</p>}
             {(deposits ?? []).map((d) => (
               <div key={d.reference} className="flex flex-col gap-2 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-3">
                   <PaymentLogo code={d.method} className="h-9 w-9" />
                   <div>
-                    <p className="text-sm font-semibold text-brand-navy">{d.amount.toLocaleString("fr-FR")} FCFA · {d.username}</p>
+                    <p className="text-sm font-semibold text-brand-navy">{formatFCFA(d.amount)} · {d.username}</p>
                     <p className="font-mono text-xs text-brand-gray">{d.reference} · {formatDate(d.createdAt)}{d.failureReason ? ` · ${d.failureReason}` : ""}</p>
                   </div>
                 </div>

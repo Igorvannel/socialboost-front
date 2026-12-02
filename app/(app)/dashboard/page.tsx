@@ -1,379 +1,238 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ArrowRight, Check, ListOrdered, Plus, ShoppingBag, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { PriceTag } from "@/components/price-tag";
-import { StatusBadge } from "@/components/status-badge";
-import { PlatformIcon } from "@/components/platform-icon";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { PageHeader } from "@/components/page-header";
+import { PlatformIcon, PLATFORMS, platformLabel } from "@/components/platform-icon";
+import { OrderList } from "@/components/orders/order-list";
+import { OrderDetailDialog } from "@/components/orders/order-detail-dialog";
 import { api } from "@/lib/api";
+import { isOpenStatus } from "@/lib/catalog";
 import { useAuthStore } from "@/lib/store";
-import { formatDate } from "@/lib/utils";
-import type {OrderHistoryItem, UserProfile} from "@/lib/types";
-import {
-  Wallet,
-  Plus,
-  ShoppingBag,
-  TrendingUp,
-  AlertCircle,
-  RefreshCw
-} from "lucide-react";
-import { AreaChart, Area, ResponsiveContainer, XAxis, Tooltip } from "recharts";
+import type { OrderHistoryItem } from "@/lib/types";
+import { cn, firstName, formatFCFA, formatNumber } from "@/lib/utils";
 
-// ============================================
-// TYPES
-// ============================================
-interface ChartDataPoint {
-  label: string;
-  amount: number;
-}
-
-interface DashboardData {
-  profile: UserProfile | null;
-  orders: OrderHistoryItem[];
-  chartData: ChartDataPoint[];
-}
-
-// ============================================
-// COMPOSANT PRINCIPAL
-// ============================================
 export default function DashboardPage() {
-  const router = useRouter();
-  const { profile, isLoading: isProfileLoading } = useAuthStore((s) => s);
-
-  // ============================================
-  // REDIRECTION SI NON AUTHENTIFIÉ
-  // ============================================
-  useEffect(() => {
-    if (!isProfileLoading && !profile) {
-      router.push("/login");
-    }
-  }, [profile, isProfileLoading, router]);
-
-  // ============================================
-  // RÉCUPÉRATION DES COMMANDES
-  // ============================================
-  const {
-    data: orders = [],
-    isLoading: isOrdersLoading,
-    error: ordersError,
-    refetch: refetchOrders
-  } = useQuery({
-    queryKey: ["orders", "recent"],
+  const profile = useAuthStore((s) => s.profile);
+  const orders = useQuery({
+    queryKey: ["orders", "history"],
     queryFn: () => api.get<OrderHistoryItem[]>("/api/orders/history"),
-    enabled: !!profile,
-    staleTime: 5 * 60 * 1000,
-    retry: 2,
   });
+  const [opened, setOpened] = useState<OrderHistoryItem | null>(null);
 
-  // ============================================
-  // MÉMOISATION DES DONNÉES
-  // ============================================
-  const chartData = useMemo(() => buildSpendingSeries(orders), [orders]);
+  const list = useMemo(() => orders.data ?? [], [orders.data]);
+  const stats = useMemo(() => {
+    const running = list.filter((o) => isOpenStatus(o.status)).length;
+    const done = list.filter((o) => o.status === "completed" || o.status === "partial").length;
+    const spent = list.reduce((sum, o) => sum + o.cost - (o.refundedAmount ?? 0), 0);
+    return { running, done, spent };
+  }, [list]);
 
-  const totalSpent = useMemo(() => {
-    return orders.reduce((sum, order) => sum + order.cost, 0);
-  }, [orders]);
+  const name = firstName(profile?.fullName, profile?.username ?? "");
+  const balance = profile?.balance ?? 0;
+  const newcomer = orders.isSuccess && list.length === 0;
 
-  const recentOrders = useMemo(() => {
-    return orders.slice(0, 5);
-  }, [orders]);
-
-  // ============================================
-  // FORMATAGE DES NOMBRES
-  // ============================================
-  const currencyFormatter = new Intl.NumberFormat("fr-FR", {
-    style: "currency",
-    currency: "XAF",
-    maximumFractionDigits: 0,
-  });
-
-  // ============================================
-  // GESTION DU CHARGEMENT
-  // ============================================
-  if (isProfileLoading) {
-    return (
-        <div className="space-y-8">
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-            <div>
-              <div className="h-8 w-48 animate-pulse rounded-lg bg-gray-200" />
-              <div className="mt-1 h-4 w-64 animate-pulse rounded-lg bg-gray-200" />
-            </div>
-            <div className="h-10 w-40 animate-pulse rounded-lg bg-gray-200" />
-          </div>
-
-          {/* Cartes skeleton */}
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-            <div className="h-40 animate-pulse rounded-xl bg-gray-200" />
-            <div className="h-40 animate-pulse rounded-xl bg-gray-200 lg:col-span-2" />
-          </div>
-
-          {/* Tableau skeleton */}
-          <div className="rounded-xl border border-gray-200 bg-white p-6">
-            <div className="h-6 w-40 animate-pulse rounded-lg bg-gray-200" />
-            <div className="mt-6 space-y-4">
-              <div className="h-16 animate-pulse rounded-lg bg-gray-200" />
-              <div className="h-16 animate-pulse rounded-lg bg-gray-200" />
-              <div className="h-16 animate-pulse rounded-lg bg-gray-200" />
-              <div className="h-16 animate-pulse rounded-lg bg-gray-200" />
-              <div className="h-16 animate-pulse rounded-lg bg-gray-200" />
-            </div>
-          </div>
-        </div>
-    );
-  }
-
-  // ============================================
-  // GESTION DES ERREURS
-  // ============================================
-  if (ordersError) {
-    return (
-        <div className="flex min-h-[400px] flex-col items-center justify-center gap-4">
-          <AlertCircle className="h-12 w-12 text-red-500" />
-          <h3 className="text-lg font-semibold text-brand-navy">
-            Erreur de chargement
-          </h3>
-          <p className="text-sm text-brand-gray">
-            {ordersError instanceof Error
-                ? ordersError.message
-                : "Impossible de charger les données"}
-          </p>
-          <Button
-              variant="outline"
-              onClick={() => refetchOrders()}
-              className="mt-2"
-          >
-            <RefreshCw className="mr-2 h-4 w-4" />
-            Réessayer
-          </Button>
-        </div>
-    );
-  }
-
-  // ============================================
-  // RENDU PRINCIPAL
-  // ============================================
   return (
-      <div className="space-y-8">
-        {/* ==========================================
-        HEADER
-        ========================================== */}
-        <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-          <div>
-            <h1 className="text-2xl font-semibold text-brand-navy">
-              Bonjour{profile?.username ? `, ${profile.username}` : ""} 👋
-            </h1>
-            <p className="text-sm text-brand-gray">
-              Voici un aperçu de votre activité SocialBoost.
-            </p>
-          </div>
-          <Button asChild className="shrink-0">
+    <div className="space-y-6 md:space-y-8">
+      <PageHeader
+        title={name ? `Bonjour ${name}` : "Bonjour"}
+        description={newcomer ? "Bienvenue sur SocialBoost. Voici comment passer votre première commande." : "Votre solde et vos commandes en un coup d'œil."}
+        action={
+          <Button asChild className="hidden sm:inline-flex">
             <Link href="/services">
-              <Plus className="mr-2 h-4 w-4" />
-              Nouvelle commande
+              <Plus className="h-4 w-4" /> Nouvelle commande
             </Link>
           </Button>
-        </header>
+        }
+      />
 
-        {/* ==========================================
-        CARTES RÉSUMÉES
-        ========================================== */}
-        <section
-            className="grid grid-cols-1 gap-5 lg:grid-cols-3"
-            aria-label="Résumé du compte"
-        >
-          {/* Carte Solde */}
-          <Card className="bg-brand-blue lg:col-span-1">
-            <CardContent className="flex flex-col gap-4 p-6">
-              <div className="flex items-center justify-between">
-              <span
-                  className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/15"
-                  aria-hidden="true"
-              >
-                <Wallet className="h-5 w-5 text-white" />
-              </span>
-                <Link
-                    href="/wallet"
-                    className="text-xs font-medium text-white/80 transition-colors hover:text-white"
-                >
-                  Recharger →
+      <section className="grid gap-4 lg:grid-cols-3" aria-label="Résumé du compte">
+        <Card className="overflow-hidden border-0 bg-brand-navy text-white">
+          <CardContent className="relative flex h-full flex-col gap-5 p-5 sm:p-6">
+            <div className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-brand-blue/40 blur-2xl" aria-hidden />
+            <div className="relative flex items-center gap-2 text-sm text-white/70">
+              <Wallet className="h-4 w-4" aria-hidden /> Solde disponible
+            </div>
+            <p className="relative text-3xl font-semibold tabular-nums sm:text-4xl">{profile ? formatFCFA(balance) : "…"}</p>
+            <div className="relative mt-auto grid grid-cols-2 gap-2">
+              <Button asChild variant="secondary" className="bg-white text-brand-navy hover:bg-brand-offwhite">
+                <Link href="/wallet">
+                  <Plus className="h-4 w-4" /> Recharger
                 </Link>
-              </div>
-              <div>
-                <p className="text-xs text-white/70">Solde disponible</p>
-                <p className="text-3xl font-semibold text-white">
-                  {currencyFormatter.format(profile?.balance ?? 0)}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
+              </Button>
+              <Button asChild className="bg-brand-blue hover:bg-brand-blue-dark">
+                <Link href="/services">
+                  Commander <ArrowRight className="h-4 w-4" />
+                </Link>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
 
-          {/* Carte Dépenses récentes */}
-          <Card className="lg:col-span-2">
-            <CardHeader className="flex-row items-center justify-between">
-              <CardTitle>Dépenses récentes</CardTitle>
-              <span className="flex items-center gap-1.5 text-xs font-medium text-brand-green-dark">
-              <TrendingUp className="h-3.5 w-3.5" />
-                {totalSpent > 0 ? `${currencyFormatter.format(totalSpent)} au total` : "Aucune dépense"}
-            </span>
-            </CardHeader>
-            <CardContent className="h-48 pt-4">
-              {isOrdersLoading ? (
-                  <div className="h-full animate-pulse rounded-xl bg-brand-offwhite" />
-              ) : chartData.length > 0 ? (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={chartData}>
-                      <defs>
-                        <linearGradient id="spend" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#22C55E" stopOpacity={0.25} />
-                          <stop offset="100%" stopColor="#22C55E" stopOpacity={0} />
-                        </linearGradient>
-                      </defs>
-                      <XAxis
-                          dataKey="label"
-                          tick={{ fontSize: 11, fill: "#6B7280" }}
-                          axisLine={false}
-                          tickLine={false}
-                      />
-                      <Tooltip
-                          formatter={(value: number) => [
-                            currencyFormatter.format(value),
-                            "Dépensé"
-                          ]}
-                          contentStyle={{
-                            borderRadius: 12,
-                            borderColor: "#E5E9F0",
-                            fontSize: 12
-                          }}
-                      />
-                      <Area
-                          type="monotone"
-                          dataKey="amount"
-                          stroke="#22C55E"
-                          strokeWidth={2}
-                          fill="url(#spend)"
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
-              ) : (
-                  <EmptyState
-                      icon={ShoppingBag}
-                      title="Aucune dépense pour l'instant"
-                      description="Vos commandes apparaîtront ici dès que vous en aurez passé une."
-                      className="border-0"
-                  />
-              )}
-            </CardContent>
-          </Card>
-        </section>
+        <div className="grid grid-cols-2 gap-3 lg:col-span-2 lg:grid-cols-3 lg:gap-4">
+          <Stat label="En cours" value={orders.isLoading ? null : formatNumber(stats.running)} tone="blue" href="/orders?status=open" hint="Suivre la livraison" />
+          <Stat label="Terminées" value={orders.isLoading ? null : formatNumber(stats.done)} tone="green" href="/orders?status=completed" hint="Commandes livrées" />
+          <Stat label="Dépensé" unit="FCFA" value={orders.isLoading ? null : formatNumber(stats.spent)} href="/wallet" hint="Voir l'historique" className="col-span-2 lg:col-span-1" />
+        </div>
+      </section>
 
-        {/* ==========================================
-        COMMANDES RÉCENTES
-        ========================================== */}
-        <section aria-label="Commandes récentes">
-          <Card className="overflow-hidden">
-            <CardHeader className="flex-row items-center justify-between">
-              <CardTitle>Commandes récentes</CardTitle>
-              {orders.length > 0 && (
-                  <Link
-                      href="/orders"
-                      className="text-sm font-medium text-brand-blue transition-colors hover:underline"
-                  >
-                    Tout voir
-                  </Link>
-              )}
-            </CardHeader>
-            <CardContent className="p-0">
-              {isOrdersLoading ? (
-                  <div className="p-4 space-y-4">
-                    <div className="h-16 animate-pulse rounded-lg bg-gray-200" />
-                    <div className="h-16 animate-pulse rounded-lg bg-gray-200" />
-                    <div className="h-16 animate-pulse rounded-lg bg-gray-200" />
-                    <div className="h-16 animate-pulse rounded-lg bg-gray-200" />
-                    <div className="h-16 animate-pulse rounded-lg bg-gray-200" />
-                  </div>
-              ) : orders.length > 0 ? (
-                  <div className="divide-y divide-brand-gray-light/60">
-                    {recentOrders.map((order) => (
-                        <article
-                            key={order.id}
-                            className="flex items-center gap-4 px-5 py-4 transition-colors hover:bg-brand-offwhite/50"
-                        >
-                          <PlatformIcon
-                              platform={order.platform}
-                              className="h-4 w-4 shrink-0"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-medium text-brand-navy">
-                              {order.service}
-                            </p>
-                            <p className="text-xs text-brand-gray">
-                              {formatDate(order.createdAt)} · {order.quantity} unités
-                            </p>
-                          </div>
-                          <StatusBadge status={order.status} />
-                          <PriceTag
-                              amount={order.cost}
-                              className="w-24 text-right text-sm"
-                          />
-                        </article>
-                    ))}
-                  </div>
-              ) : (
-                  <EmptyState
-                      className="m-5 border-0"
-                      icon={ShoppingBag}
-                      title="Aucune commande pour l'instant"
-                      description="Lancez votre première commande pour voir apparaître son suivi ici."
-                      action={
-                        <Button size="sm" asChild>
-                          <Link href="/services">Nouvelle commande</Link>
-                        </Button>
-                      }
-                  />
-              )}
-            </CardContent>
-          </Card>
-        </section>
-      </div>
+      {newcomer && <GettingStarted balance={balance} />}
+
+      <section aria-labelledby="quick-order">
+        <div className="mb-3 flex items-end justify-between">
+          <h2 id="quick-order" className="text-base font-semibold text-brand-navy">Commander pour…</h2>
+          <Link href="/services" className="text-sm font-medium text-brand-blue hover:underline">Tous les services</Link>
+        </div>
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-6 sm:gap-3">
+          {PLATFORMS.map((p) => (
+            <Link
+              key={p}
+              href={`/services?platform=${p}`}
+              className="flex flex-col items-center gap-2 rounded-2xl border border-brand-gray-light/70 bg-white px-2 py-4 text-center shadow-card transition-all hover:-translate-y-0.5 hover:border-brand-blue/40 hover:shadow-card-hover"
+            >
+              <PlatformIcon platform={p} className="h-6 w-6" />
+              <span className="text-xs font-medium text-brand-navy">{platformLabel(p)}</span>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section aria-labelledby="recent-orders">
+        <Card className="overflow-hidden">
+          <CardHeader className="flex-row items-center justify-between pb-3">
+            <CardTitle id="recent-orders">Dernières commandes</CardTitle>
+            {list.length > 0 && (
+              <Link href="/orders" className="text-sm font-medium text-brand-blue hover:underline">
+                Tout voir
+              </Link>
+            )}
+          </CardHeader>
+          <CardContent className="p-0">
+            {orders.isLoading ? (
+              <div className="space-y-3 p-5">
+                {[0, 1, 2].map((i) => <Skeleton key={i} className="h-14" />)}
+              </div>
+            ) : orders.isError ? (
+              <ErrorState compact message="Vos commandes n'ont pas pu être chargées." onRetry={() => orders.refetch()} />
+            ) : list.length === 0 ? (
+              <EmptyState
+                className="m-5 mt-0 border-0"
+                icon={ShoppingBag}
+                title="Aucune commande pour l'instant"
+                description="Vos commandes et leur avancement s'afficheront ici."
+                action={
+                  <Button size="sm" asChild>
+                    <Link href="/services">Passer ma première commande</Link>
+                  </Button>
+                }
+              />
+            ) : (
+              <OrderList orders={list.slice(0, 5)} onOpen={setOpened} />
+            )}
+          </CardContent>
+        </Card>
+      </section>
+
+      <OrderDetailDialog order={opened} open={!!opened} onOpenChange={(o) => !o && setOpened(null)} />
+    </div>
   );
 }
 
-// ============================================
-// FONCTIONS UTILITAIRES
-// ============================================
+function Stat({ label, value, tone, href, unit, hint, className }: { label: string; value: string | null; tone?: "blue" | "green"; href: string; unit?: string; hint: string; className?: string }) {
+  return (
+    <Link
+      href={href}
+      className={cn("group flex min-w-0 flex-col justify-between gap-3", className, " rounded-2xl border border-brand-gray-light/70 bg-white p-4 shadow-card transition-colors hover:border-brand-blue/40 sm:p-5")}
+    >
+      <span className="flex items-center gap-1.5 text-xs font-medium text-brand-gray sm:text-sm">
+        {tone && <span className={cn("h-2 w-2 rounded-full", tone === "blue" ? "bg-brand-blue" : "bg-brand-green")} aria-hidden />}
+        {label}
+      </span>
+      <span>
+        {value === null ? (
+          <Skeleton className="h-7 w-16" />
+        ) : (
+          <span className="block truncate text-xl font-semibold tabular-nums text-brand-navy sm:text-3xl">
+            {value}
+            {unit && <span className="ml-1 text-xs font-medium text-brand-gray sm:text-sm">{unit}</span>}
+          </span>
+        )}
+        <span className="mt-1 hidden text-xs text-brand-gray group-hover:text-brand-blue lg:block">{hint} →</span>
+      </span>
+    </Link>
+  );
+}
 
-/**
- * Construit les données pour le graphique des dépenses
- * @param orders - Liste des commandes
- * @returns Données formatées pour le graphique
- */
-function buildSpendingSeries(orders: OrderHistoryItem[]): ChartDataPoint[] {
-  if (!orders || orders.length === 0) return [];
-
-  const byDay = new Map<string, number>();
-
-  for (const order of orders) {
-    const date = new Date(order.createdAt);
-    const label = new Intl.DateTimeFormat("fr-FR", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric"
-    }).format(date);
-
-    byDay.set(label, (byDay.get(label) ?? 0) + order.cost);
-  }
-
-  // Trier par date
-  const sortedEntries = Array.from(byDay.entries()).sort((a, b) => {
-    const dateA = new Date(a[0]);
-    const dateB = new Date(b[0]);
-    return dateA.getTime() - dateB.getTime();
-  });
-
-  return sortedEntries.map(([label, amount]) => ({ label, amount }));
+function GettingStarted({ balance }: { balance: number }) {
+  const funded = balance > 0;
+  const steps = [
+    { done: true, title: "Créer votre compte", text: "C'est fait, bienvenue !" },
+    {
+      done: funded,
+      title: "Recharger votre solde",
+      text: "Par Mobile Money (MTN ou Orange), sans frais.",
+      href: "/wallet",
+      cta: "Recharger",
+    },
+    {
+      done: false,
+      title: "Passer votre première commande",
+      text: "Choisissez un service, collez votre lien, c'est parti.",
+      href: "/services",
+      cta: "Commander",
+    },
+  ];
+  const current = steps.findIndex((s) => !s.done);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Pour bien démarrer</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <ol className="space-y-3">
+          {steps.map((s, i) => (
+            <li
+              key={s.title}
+              className={cn(
+                "flex items-center gap-3 rounded-xl border p-3 sm:p-4",
+                i === current ? "border-brand-blue/40 bg-brand-blue/5" : "border-brand-gray-light/70"
+              )}
+            >
+              <span
+                className={cn(
+                  "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold",
+                  s.done ? "bg-brand-green text-white" : i === current ? "bg-brand-blue text-white" : "bg-brand-offwhite text-brand-gray"
+                )}
+                aria-hidden
+              >
+                {s.done ? <Check className="h-4 w-4" /> : i + 1}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className={cn("block text-sm font-medium", s.done ? "text-brand-gray line-through" : "text-brand-navy")}>
+                  {s.title}
+                  <span className="sr-only">{s.done ? " (fait)" : ""}</span>
+                </span>
+                <span className="block text-xs text-brand-gray">{s.text}</span>
+              </span>
+              {!s.done && s.href && (
+                <Button size="sm" variant={i === current ? "default" : "outline"} asChild className="shrink-0">
+                  <Link href={s.href}>{s.cta}</Link>
+                </Button>
+              )}
+            </li>
+          ))}
+        </ol>
+        <p className="mt-4 flex items-center gap-2 text-xs text-brand-gray">
+          <ListOrdered className="h-3.5 w-3.5" aria-hidden /> Vous suivez ensuite chaque commande en direct depuis « Commandes ».
+        </p>
+      </CardContent>
+    </Card>
+  );
 }

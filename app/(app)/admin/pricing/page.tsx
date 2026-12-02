@@ -7,6 +7,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { PageHeader } from "@/components/page-header";
 import { api, ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/utils";
 import type { PriceCheck, PricingSettings } from "@/lib/types";
@@ -34,6 +36,7 @@ export default function AdminPricingPage() {
     queryFn: () => api.get<PriceCheck[]>("/api/admin/pricing/report"),
   });
   const [form, setForm] = useState<PricingSettings | null>(null);
+  const [confirmImport, setConfirmImport] = useState(false);
   useEffect(() => { if (settings) setForm(settings); }, [settings]);
   const invalidate = () => qc.invalidateQueries({ queryKey: ["admin"] });
 
@@ -54,11 +57,12 @@ export default function AdminPricingPage() {
   const importCatalog = useMutation({
     mutationFn: () => api.post<{ action: string }[]>("/api/admin/pricing/catalog/import-recommended?disableOthers=true"),
     onSuccess: (r) => {
+      setConfirmImport(false);
       const n = (a: string) => r.filter((x) => x.action === a).length;
       toast.success(`Catalogue : ${n("CREATED")} créés, ${n("UPDATED")} mis à jour, ${n("DISABLED")} anciens désactivés, ${n("SKIPPED")} ignorés.`);
       invalidate();
     },
-    onError: (e) => err(e, "Import impossible."),
+    onError: (e) => { setConfirmImport(false); err(e, "Import impossible."); },
   });
 
   const num = (k: keyof PricingSettings) => (e: React.ChangeEvent<HTMLInputElement>) =>
@@ -69,19 +73,16 @@ export default function AdminPricingPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <h1 className="text-2xl font-semibold text-brand-navy">Tarification</h1>
-          <p className="text-sm text-brand-gray">
-            Chaque nuit à 3 h 30, les prix des fournisseurs sont relus et chaque service contrôlé.
-            {settings?.lastRunAt && ` Dernier contrôle : ${formatDate(settings.lastRunAt)}.`}
-          </p>
-        </div>
-        <Button onClick={() => run.mutate()} disabled={run.isPending}>
-          {run.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
-          Contrôler maintenant
-        </Button>
-      </div>
+      <PageHeader
+        title="Tarification"
+        description={`Chaque nuit à 3 h 30, les prix des fournisseurs sont relus et chaque service contrôlé.${settings?.lastRunAt ? ` Dernier contrôle : ${formatDate(settings.lastRunAt)}.` : ""}`}
+        action={
+          <Button onClick={() => run.mutate()} disabled={run.isPending}>
+            {run.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
+            Contrôler maintenant
+          </Button>
+        }
+      />
 
       {form && (
         <Card>
@@ -144,11 +145,20 @@ export default function AdminPricingPage() {
             </p>
           </div>
           <Button variant="outline" disabled={importCatalog.isPending}
-            onClick={() => { if (confirm("Importer le catalogue recommandé et désactiver les anciens services ?")) importCatalog.mutate(); }}>
+            onClick={() => setConfirmImport(true)}>
             {importCatalog.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Importer"}
           </Button>
         </CardContent>
       </Card>
+      <ConfirmDialog
+        open={confirmImport}
+        onOpenChange={setConfirmImport}
+        title="Importer le catalogue recommandé ?"
+        description="Les services recommandés sont créés ou mis à jour, et les autres services sont désactivés (vous pourrez les réactiver dans Catalogue)."
+        confirmLabel="Importer"
+        pending={importCatalog.isPending}
+        onConfirm={() => importCatalog.mutate()}
+      />
     </div>
   );
 }

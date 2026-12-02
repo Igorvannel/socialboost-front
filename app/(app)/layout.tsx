@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter, usePathname } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Navbar } from "@/components/navbar";
+import { BottomNav, Navbar } from "@/components/navbar";
 import { Footer } from "@/components/layout/footer";
+import { LogoMark } from "@/components/logo";
 import { useAuthStore } from "@/lib/store";
 import { api } from "@/lib/api";
 import type { UserProfile } from "@/lib/types";
@@ -12,100 +13,55 @@ import { authHref } from "@/lib/auth-redirect";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const pathname = usePathname();
-  const { token, user, setProfile, logout, hydrate } = useAuthStore();
-  const [isHydrated, setIsHydrated] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
+  const token = useAuthStore((s) => s.token);
+  const setProfile = useAuthStore((s) => s.setProfile);
+  // The session lives in localStorage: nothing can be decided before the first client render.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
-  // ✅ Hydrater le store au chargement
   useEffect(() => {
-    hydrate(); // Force l'hydratation depuis localStorage
-    setIsHydrated(true);
-  }, []);
-
-  // ✅ Vérifier l'authentification après hydratation
-  useEffect(() => {
-    if (!isHydrated) return;
-
-    const stored = localStorage.getItem("socialboost-auth");
-    let hasValidToken = false;
-
-    if (stored) {
-      try {
-        const parsed = JSON.parse(stored);
-        if (parsed.state?.token) {
-          hasValidToken = true;
-        }
-      } catch (e) {
-        console.error("❌ Erreur lecture localStorage:", e);
-      }
+    if (mounted && !token) {
+      const here = window.location.pathname + window.location.search;
+      router.replace(authHref("/login", { next: here }));
     }
+  }, [mounted, token, router]);
 
-    // Si pas de token, rediriger vers login
-    if (!token && !hasValidToken) {
-      router.replace(authHref("/login", { next: pathname }));
-      setIsLoading(false);
-    } else {
-      setIsLoading(false);
-    }
-  }, [token, isHydrated, router]);
-
-  // ✅ Récupérer le profil si token présent
-  const { data: profile, isLoading: profileLoading } = useQuery({
-    queryKey: ["profile", token],
+  // Profile and balance, refreshed when the customer comes back to the tab (e.g. after paying on SmartPay).
+  // A 401 signs out in lib/api.ts, which sends back to the login page above.
+  useQuery({
+    queryKey: ["profile"],
     queryFn: async () => {
-      if (!token) {
-        // Essayer de récupérer depuis localStorage
-        const stored = localStorage.getItem("socialboost-auth");
-        if (stored) {
-          try {
-            const parsed = JSON.parse(stored);
-            if (parsed.state?.token) {
-              // ✅ CORRECTION : Passer un objet vide au lieu du token
-              const profile = await api.get<UserProfile>("/api/users/me", {});
-              setProfile(profile);
-              return profile;
-            }
-          } catch (e) {
-            console.error("❌ Erreur récupération token:", e);
-          }
-        }
-        throw new Error("Token manquant");
-      }
-
-      // ✅ CORRECTION : Passer un objet vide au lieu du token
-      const profile = await api.get<UserProfile>("/api/users/me", {});
-      setProfile(profile);
-      return profile;
+      const p = await api.get<UserProfile>("/api/users/me");
+      setProfile(p);
+      return p;
     },
-    enabled: isHydrated && !!token,
-    retry: false,
-    staleTime: 5 * 60 * 1000,
+    enabled: mounted && !!token,
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
   });
 
-  // ✅ Gérer les erreurs d'authentification
-  useEffect(() => {
-    if (profile === null && !profileLoading && isHydrated) {
-      // Si le profil est null et qu'on n'est pas en chargement
-      logout();
-      router.replace(authHref("/login", { next: pathname }));
-    }
-  }, [profile, profileLoading, isHydrated, logout, router]);
-
-  // ✅ Chargement
-  if (isLoading || (isHydrated && !token)) {
+  if (!mounted || !token) {
     return (
-        <div className="flex min-h-screen items-center justify-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-brand-blue border-t-transparent" />
-        </div>
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4" role="status" aria-live="polite">
+        <LogoMark className="h-10 w-10 animate-pulse" />
+        <span className="sr-only">Chargement de votre espace…</span>
+      </div>
     );
   }
 
   return (
-      <div className="flex min-h-screen flex-col bg-brand-white">
-        <Navbar />
-        <main className="flex-1 container py-8">{children}</main>
+    <div className="flex min-h-screen flex-col bg-brand-white">
+      <a href="#contenu" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:shadow-card-hover">
+        Aller au contenu
+      </a>
+      <Navbar />
+      <main id="contenu" className="container flex-1 pb-12 pt-6 md:pt-8">
+        {children}
+      </main>
+      <div className="pb-16 md:pb-0">
         <Footer />
       </div>
+      <BottomNav />
+    </div>
   );
 }
