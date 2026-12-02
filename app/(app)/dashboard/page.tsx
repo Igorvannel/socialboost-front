@@ -76,10 +76,10 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        <div className="grid grid-cols-3 gap-3 lg:col-span-2 lg:gap-4">
+        <div className="grid grid-cols-2 gap-3 lg:col-span-2 lg:grid-cols-3 lg:gap-4">
           <Stat label="En cours" value={orders.isLoading ? null : formatNumber(stats.running)} tone="blue" href="/orders?status=open" hint="Suivre la livraison" />
           <Stat label="Terminées" value={orders.isLoading ? null : formatNumber(stats.done)} tone="green" href="/orders?status=completed" hint="Commandes livrées" />
-          <Stat label="Dépensé" unit="FCFA" value={orders.isLoading ? null : formatNumber(stats.spent)} href="/wallet" hint="Voir l'historique" />
+          <Stat label="Dépensé" unit="FCFA" value={orders.isLoading ? null : formatNumber(stats.spent)} href="/wallet" hint="Voir l'historique" className="col-span-2 lg:col-span-1" />
         </div>
       </section>
 
@@ -145,11 +145,11 @@ export default function DashboardPage() {
   );
 }
 
-function Stat({ label, value, tone, href, unit, hint }: { label: string; value: string | null; tone?: "blue" | "green"; href: string; unit?: string; hint: string }) {
+function Stat({ label, value, tone, href, unit, hint, className }: { label: string; value: string | null; tone?: "blue" | "green"; href: string; unit?: string; hint: string; className?: string }) {
   return (
     <Link
       href={href}
-      className="group flex min-w-0 flex-col justify-between gap-3 rounded-2xl border border-brand-gray-light/70 bg-white p-4 shadow-card transition-colors hover:border-brand-blue/40 sm:p-5"
+      className={cn("group flex min-w-0 flex-col justify-between gap-3", className, " rounded-2xl border border-brand-gray-light/70 bg-white p-4 shadow-card transition-colors hover:border-brand-blue/40 sm:p-5")}
     >
       <span className="flex items-center gap-1.5 text-xs font-medium text-brand-gray sm:text-sm">
         {tone && <span className={cn("h-2 w-2 rounded-full", tone === "blue" ? "bg-brand-blue" : "bg-brand-green")} aria-hidden />}
@@ -159,7 +159,7 @@ function Stat({ label, value, tone, href, unit, hint }: { label: string; value: 
         {value === null ? (
           <Skeleton className="h-7 w-16" />
         ) : (
-          <span className="block truncate text-lg font-semibold tabular-nums text-brand-navy sm:text-3xl">
+          <span className="block truncate text-xl font-semibold tabular-nums text-brand-navy sm:text-3xl">
             {value}
             {unit && <span className="ml-1 text-xs font-medium text-brand-gray sm:text-sm">{unit}</span>}
           </span>
