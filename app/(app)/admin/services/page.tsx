@@ -9,10 +9,13 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { PlatformIcon, platformLabel } from "@/components/platform-icon";
 import { EmptyState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
+import { CATEGORY_ORDER, QUALITY_LABEL, categoryLabel } from "@/lib/catalog";
+import { PLATFORMS } from "@/components/platform-icon";
 import { RowSkeleton } from "@/components/loading-skeleton";
 import { api, ApiError } from "@/lib/api";
 import type { AdminService, Platform, PricingSettings, Provider } from "@/lib/types";
-import { PackageSearch, Pencil, Power, Loader2, AlertTriangle } from "lucide-react";
+import { PackageSearch, Pencil, Plus, Power, Loader2, AlertTriangle } from "lucide-react";
 
 const err = (e: unknown, fallback: string) => toast.error(e instanceof ApiError ? e.message : fallback);
 
@@ -31,6 +34,7 @@ export default function AdminServicesPage() {
     queryFn: () => api.get<Provider[]>("/api/admin/providers"),
   });
   const [filter, setFilter] = useState<"all" | "on" | "off" | "low">("all");
+  const [adding, setAdding] = useState(false);
   const target = settings?.targetMarginPercent ?? 40;
   const refresh = () => qc.invalidateQueries({ queryKey: ["admin", "services"] });
 
@@ -50,16 +54,21 @@ export default function AdminServicesPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-brand-navy">Catalogue</h1>
-        <p className="text-sm text-brand-gray">
-          Ce que vous vendez, chez quel fournisseur, et ce que ça vous rapporte aujourd'hui. Marge cible : {target} %.
-        </p>
-      </div>
+      <PageHeader
+        title="Catalogue"
+        description={`Ce que vous vendez, chez quel fournisseur, et ce que ça vous rapporte aujourd'hui. Marge cible : ${target} %.`}
+        action={
+          <Button onClick={() => setAdding((v) => !v)} variant={adding ? "outline" : "default"}>
+            <Plus className="h-4 w-4" /> Ajouter un service
+          </Button>
+        }
+      />
+
+      {adding && <CreateForm providers={providers ?? []} onDone={() => { setAdding(false); refresh(); }} />}
 
       <div className="flex flex-wrap gap-2">
         {([["all", `Tous (${services?.length ?? 0})`], ["on", `Actifs (${counts.on})`], ["off", `Désactivés (${counts.off})`], ["low", `Marge faible (${counts.low})`]] as const).map(([v, l]) => (
-          <button key={v} onClick={() => setFilter(v)}
+          <button key={v} type="button" aria-pressed={filter === v} onClick={() => setFilter(v)}
             className={`rounded-lg px-3 py-1.5 text-sm font-medium ${filter === v ? "bg-brand-navy text-white" : "bg-brand-offwhite text-brand-gray hover:text-brand-navy"}`}>
             {l}
           </button>
@@ -125,8 +134,8 @@ function ServiceRow({ s, target, providers, onChange }: { s: AdminService; targe
           <Figure label="Coût" value={s.cost != null ? `${s.cost.toLocaleString("fr-FR")} F` : "—"} />
           <Figure label="Vente" value={`${s.sellingPrice.toLocaleString("fr-FR")} F`} />
           <Figure label="Marge" value={s.marginPercent != null ? `${s.marginPercent} %` : "—"} tone={low ? "bad" : "good"} />
-          <Button size="icon" variant="ghost" onClick={() => setEditing((v) => !v)} title="Modifier"><Pencil className="h-4 w-4" /></Button>
-          <Button size="icon" variant="ghost" onClick={() => toggle.mutate()} disabled={toggle.isPending} title={s.enabled ? "Désactiver" : "Activer"}>
+          <Button size="icon" variant="ghost" onClick={() => setEditing((v) => !v)} title="Modifier" aria-label={`Modifier ${s.name}`}><Pencil className="h-4 w-4" /></Button>
+          <Button size="icon" variant="ghost" onClick={() => toggle.mutate()} disabled={toggle.isPending} title={s.enabled ? "Désactiver" : "Activer"} aria-label={`${s.enabled ? "Désactiver" : "Activer"} ${s.name}`}>
             <Power className={`h-4 w-4 ${s.enabled ? "text-brand-green-dark" : "text-brand-gray"}`} />
           </Button>
         </div>
@@ -201,6 +210,85 @@ function EditForm({ s, providers, onDone }: { s: AdminService; providers: Provid
         <p className="self-center text-xs text-brand-gray">Les n° se trouvent dans Fournisseurs › Comparer les offres.</p>
       </div>
     </div>
+  );
+}
+
+/** New catalog entry: the provider offer number comes from Fournisseurs › Comparer les offres. */
+function CreateForm({ providers, onDone }: { providers: Provider[]; onDone: () => void }) {
+  const [f, setF] = useState({
+    id: "", name: "", platform: "instagram" as Platform, category: "followers", quality: "standard",
+    provider: providers[0]?.code ?? "", providerServiceId: "", sellingPrice: "", guarantee: "no_refill", speed: "Fast",
+  });
+  const create = useMutation({
+    mutationFn: () => api.post("/api/admin/services", {
+      id: f.id.trim(), name: f.name.trim(), platform: f.platform, category: f.category, quality: f.quality,
+      provider: f.provider, providerServiceId: Number(f.providerServiceId),
+      sellingPrice: f.sellingPrice ? Number(f.sellingPrice) : undefined, guarantee: f.guarantee, speed: f.speed, enabled: true,
+    }),
+    onSuccess: () => { toast.success("Service ajouté au catalogue."); onDone(); },
+    onError: (e) => {
+      if (e instanceof ApiError && e.fieldErrors && Object.keys(e.fieldErrors).length) toast.error(Object.values(e.fieldErrors)[0]);
+      else err(e, "Ajout impossible.");
+    },
+  });
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const select = "h-11 rounded-xl border border-brand-gray-light bg-white px-3 text-sm text-brand-navy";
+  const ready = /^[a-z0-9_]{3,80}$/.test(f.id.trim()) && f.name.trim() && f.provider && Number(f.providerServiceId) > 0;
+
+  return (
+    <Card>
+      <CardContent className="space-y-4 pt-6">
+        <p className="font-semibold text-brand-navy">Nouveau service</p>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Field label="Identifiant (ex. ig_followers_premium)"><Input value={f.id} onChange={set("id")} placeholder="minuscules, chiffres, _" /></Field>
+          <Field label="Nom affiché au client"><Input value={f.name} onChange={set("name")} placeholder="Abonnés Instagram — Premium" /></Field>
+          <Field label="Réseau">
+            <select className={select} value={f.platform} onChange={set("platform")}>
+              {PLATFORMS.map((p) => <option key={p} value={p}>{platformLabel(p)}</option>)}
+            </select>
+          </Field>
+          <Field label="Type">
+            <select className={select} value={f.category} onChange={set("category")}>
+              {CATEGORY_ORDER.map((c) => <option key={c} value={c}>{categoryLabel(c, f.platform)}</option>)}
+            </select>
+          </Field>
+          <Field label="Qualité">
+            <select className={select} value={f.quality} onChange={set("quality")}>
+              {["low", "standard", "high"].map((q) => <option key={q} value={q}>{QUALITY_LABEL[q]}</option>)}
+            </select>
+          </Field>
+          <Field label="Fournisseur">
+            <select className={select} value={f.provider} onChange={set("provider")}>
+              {providers.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
+            </select>
+          </Field>
+          <Field label="N° du service chez le fournisseur"><Input type="number" value={f.providerServiceId} onChange={set("providerServiceId")} /></Field>
+          <Field label="Prix de vente / 1 000 (vide = conseillé)"><Input type="number" value={f.sellingPrice} onChange={set("sellingPrice")} /></Field>
+          <Field label="Garantie">
+            <select className={select} value={f.guarantee} onChange={set("guarantee")}>
+              <option value="no_refill">Sans garantie</option>
+              <option value="30_days_refill">30 jours</option>
+              <option value="60_days_refill">60 jours</option>
+              <option value="90_days_refill">90 jours</option>
+              <option value="lifetime_refill">À vie</option>
+            </select>
+          </Field>
+          <Field label="Vitesse">
+            <select className={select} value={f.speed} onChange={set("speed")}>
+              <option value="Fast">Démarrage rapide</option>
+              <option value="Gradual">Livraison progressive</option>
+            </select>
+          </Field>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={() => create.mutate()} disabled={!ready || create.isPending}>
+            {create.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Ajouter
+          </Button>
+          <Button variant="outline" onClick={onDone}>Annuler</Button>
+          <p className="text-xs text-brand-gray">Min, max et coût sont repris de l&apos;offre du fournisseur ; ajustables ensuite.</p>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 

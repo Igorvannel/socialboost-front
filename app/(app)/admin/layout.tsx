@@ -2,23 +2,29 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { useAuthStore } from "@/lib/store";
 import { AdminNav } from "@/components/admin-nav";
+import { Skeleton } from "@/components/ui/skeleton";
+import { isAdmin, useAuthStore } from "@/lib/store";
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const profile = useAuthStore((s) => s.profile);
-  const isAdmin = profile?.roles?.includes("ROLE_ADMIN");
+  const admin = isAdmin(profile);
 
   useEffect(() => {
-    // profile peut être encore null le temps du premier chargement ; on ne redirige
-    // que lorsque le profil est chargé et confirme l'absence du rôle ADMIN.
-    if (profile && !isAdmin) {
-      router.replace("/dashboard");
-    }
-  }, [profile, isAdmin, router]);
+    // The profile may still be loading: only a loaded profile without the ADMIN role is sent away.
+    // The API checks the role on every /api/admin call anyway.
+    if (profile && !admin) router.replace("/dashboard");
+  }, [profile, admin, router]);
 
-  if (profile && !isAdmin) return null;
+  if (!admin) {
+    return (
+      <div className="space-y-4" aria-busy="true">
+        <Skeleton className="h-10 w-full max-w-xl" />
+        <Skeleton className="h-40" />
+      </div>
+    );
+  }
 
   return (
     <>
